@@ -4,13 +4,18 @@ import 'package:flutter_core/controller/my_controller.dart';
 import 'package:flutter_core/helper/widgets/my_form_validator.dart';
 import 'package:flutter_core/helper/widgets/my_validators.dart';
 
-class LockController extends MyController{
+class LockController extends MyController {
   MyFormValidator basicValidator = MyFormValidator();
 
   @override
   void onInit() {
-    basicValidator.addField('password',
-        required: true, label: "Password", validators: [MyLengthValidator(min: 6, max: 10)], controller: TextEditingController(text: '123456789'));
+    basicValidator.addField(
+      'password',
+      required: true,
+      label: "Password",
+      validators: [MyLengthValidator(min: 6, max: 10)],
+      controller: TextEditingController(text: '123456789'),
+    );
     super.onInit();
   }
 
@@ -18,7 +23,7 @@ class LockController extends MyController{
     if (basicValidator.validateForm()) {
       update();
       await Future.delayed(Duration(seconds: 1));
-      Get.toNamed('/dashboard');
+      Get.toNamed('/chat');
       update();
     }
   }

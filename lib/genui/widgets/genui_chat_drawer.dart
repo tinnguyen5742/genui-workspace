@@ -5,14 +5,26 @@ import 'package:flutter_core/genui/catalog/genui_catalog.dart';
 import 'package:flutter_core/genui/controller/genui_chat_controller.dart';
 import 'package:flutter_core/genui/models/genui_models.dart';
 import 'package:flutter_core/helper/theme/admin_theme.dart';
+import 'package:flutter_core/helper/theme/app_notifier.dart';
 import 'package:flutter_core/helper/widgets/my_container.dart';
 import 'package:flutter_core/helper/widgets/my_spacing.dart';
 import 'package:flutter_core/helper/widgets/my_text.dart';
+import 'package:flutter_core/widgets/app_input.dart';
 import 'package:get/get.dart';
+import 'package:provider/provider.dart';
 import 'package:remixicon/remixicon.dart';
 
 class GenUiChatDrawer extends StatefulWidget {
-  const GenUiChatDrawer({super.key});
+  final bool embedded;
+  final String title;
+  final VoidCallback? onBack;
+
+  const GenUiChatDrawer({
+    super.key,
+    this.embedded = false,
+    this.title = 'GenUI Assistant',
+    this.onBack,
+  });
 
   @override
   State<GenUiChatDrawer> createState() => _GenUiChatDrawerState();
@@ -32,81 +44,95 @@ class _GenUiChatDrawerState extends State<GenUiChatDrawer> {
 
   @override
   Widget build(BuildContext context) {
+    context.watch<AppNotifier>();
     final screenWidth = MediaQuery.of(context).size.width;
     final drawerWidth = math.min(screenWidth * 0.92, 430.0);
     final contentTheme = AdminTheme.theme.contentTheme;
 
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: Drawer(
-        width: drawerWidth,
-        backgroundColor: contentTheme.background,
-        child: SafeArea(
-          child: GetBuilder<GenUiChatController>(
-            init: _controller,
-            builder: (ctrl) {
-              return Column(
-                children: [
-                  _buildHeader(context, ctrl, contentTheme),
-                  const Divider(height: 1),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: ListView.builder(
-                        controller: ctrl.scrollController,
-                        reverse: true,
-                        shrinkWrap: true,
-                        padding: MySpacing.all(14),
-                        itemCount:
-                            ctrl.messages.length + (ctrl.isLoading ? 1 : 0),
-                        itemBuilder: (context, index) {
-                          if (ctrl.isLoading) {
-                            if (index == 0) {
-                              return _buildTypingIndicator(contentTheme);
-                            }
-                            final msg =
-                                ctrl.messages[ctrl.messages.length - index];
-                            return _buildMessageItem(
-                              context,
-                              ctrl,
-                              msg,
-                              contentTheme,
-                            );
-                          }
-                          final msg =
-                              ctrl.messages[ctrl.messages.length - 1 - index];
-                          return _buildMessageItem(
-                            context,
-                            ctrl,
-                            msg,
-                            contentTheme,
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  _buildQuickPromptsBar(ctrl, contentTheme),
-                  const Divider(height: 1),
-                  _buildInputBar(ctrl, contentTheme),
-                ],
-              );
-            },
-          ),
+    final chatPanel = SafeArea(
+      child: GetBuilder<GenUiChatController>(
+        init: _controller,
+        builder: (ctrl) => Column(
+          children: [
+            _buildHeader(
+              context,
+              ctrl,
+              contentTheme,
+              title: widget.title,
+              showCloseButton: !widget.embedded,
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ListView.builder(
+                  controller: ctrl.scrollController,
+                  reverse: true,
+                  shrinkWrap: true,
+                  padding: MySpacing.all(14),
+                  itemCount: ctrl.messages.length + (ctrl.isLoading ? 1 : 0),
+                  itemBuilder: (context, index) {
+                    if (ctrl.isLoading && index == 0) {
+                      return _buildTypingIndicator(contentTheme);
+                    }
+                    final messageIndex = ctrl.isLoading
+                        ? ctrl.messages.length - index
+                        : ctrl.messages.length - 1 - index;
+                    return _buildMessageItem(
+                      context,
+                      ctrl,
+                      ctrl.messages[messageIndex],
+                      contentTheme,
+                    );
+                  },
+                ),
+              ),
+            ),
+            _buildQuickPromptsBar(ctrl, contentTheme),
+            const Divider(height: 1),
+            _buildInputBar(ctrl, contentTheme),
+          ],
         ),
       ),
+    );
+
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: widget.embedded
+          ? Container(color: contentTheme.background, child: chatPanel)
+          : Drawer(
+              width: drawerWidth,
+              backgroundColor: contentTheme.background,
+              child: chatPanel,
+            ),
     );
   }
 
   Widget _buildHeader(
     BuildContext context,
     GenUiChatController ctrl,
-    ContentTheme contentTheme,
-  ) {
+    ContentTheme contentTheme, {
+    required String title,
+    required bool showCloseButton,
+  }) {
     return Container(
       padding: MySpacing.xy(14, 12),
       color: contentTheme.cardBackground,
       child: Row(
         children: [
+          if (widget.onBack != null) ...[
+            IconButton(
+              tooltip: 'Quay lại danh sách',
+              visualDensity: VisualDensity.compact,
+              onPressed: widget.onBack,
+              icon: Icon(
+                RemixIcons.arrow_left_line,
+                size: 20,
+                color: contentTheme.onBackground,
+              ),
+            ),
+            MySpacing.width(4),
+          ],
           MyContainer.rounded(
             paddingAll: 8,
             color: contentTheme.primary.withAlpha(30),
@@ -121,7 +147,7 @@ class _GenUiChatDrawerState extends State<GenUiChatDrawer> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                MyText.titleSmall('GenUI Assistant', fontWeight: 700),
+                MyText.titleSmall(title, fontWeight: 700),
                 MySpacing.height(2),
                 Row(
                   children: [
@@ -153,15 +179,16 @@ class _GenUiChatDrawerState extends State<GenUiChatDrawer> {
               color: contentTheme.onBackground,
             ),
           ),
-          IconButton(
-            tooltip: 'Đóng',
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: Icon(
-              RemixIcons.close_line,
-              size: 20,
-              color: contentTheme.onBackground,
+          if (showCloseButton)
+            IconButton(
+              tooltip: 'Đóng',
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: Icon(
+                RemixIcons.close_line,
+                size: 20,
+                color: contentTheme.onBackground,
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -279,9 +306,7 @@ class _GenUiChatDrawerState extends State<GenUiChatDrawer> {
               padding: MySpacing.xy(10, 4),
               borderRadiusAll: 16,
               color: contentTheme.cardBackground,
-              child: Center(
-                child: MyText.labelSmall(prompt, fontSize: 11),
-              ),
+              child: Center(child: MyText.labelSmall(prompt, fontSize: 11)),
             ),
           );
         },
@@ -289,30 +314,19 @@ class _GenUiChatDrawerState extends State<GenUiChatDrawer> {
     );
   }
 
-  Widget _buildInputBar(
-    GenUiChatController ctrl,
-    ContentTheme contentTheme,
-  ) {
+  Widget _buildInputBar(GenUiChatController ctrl, ContentTheme contentTheme) {
     return Container(
       padding: MySpacing.all(10),
       color: contentTheme.cardBackground,
       child: Row(
         children: [
           Expanded(
-            child: TextField(
+            child: AppInput(
               controller: ctrl.inputController,
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => ctrl.sendText(),
-              style: const TextStyle(fontSize: 13.5),
-              decoration: InputDecoration(
-                hintText: 'Hỏi AI hoặc yêu cầu tạo UI...',
-                isDense: true,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-              ),
+              hintText: 'Hỏi AI hoặc yêu cầu tạo UI...',
+              fontSize: 13,
             ),
           ),
           MySpacing.width(8),

@@ -21,21 +21,45 @@ class DashboardController extends MyController with UIMixin {
 
   TooltipBehavior? tooltipBehavior;
 
+  final Random _random = Random();
+  late List<VietnamRevenueDetails> vietnamRevenueData;
+
   void onSelectTime(TimeRange value) {
     selectedRange = value;
+    randomizeChartData();
+  }
+
+  void randomizeChartData() {
+    chartData = [
+      'T1',
+      'T2',
+      'T3',
+      'T4',
+      'T5',
+      'T6',
+      'T7',
+      'T8',
+      'T9',
+      'T10',
+      'T11',
+      'T12',
+    ].map((month) {
+      final y = _random.nextInt(60) + 10;
+      return ChartSampleData(x: month, y: y, yValue: y * 100);
+    }).toList();
     update();
   }
 
   String labelFor(TimeRange range) {
     switch (range) {
       case TimeRange.all:
-        return 'ALL';
+        return 'Tất cả';
       case TimeRange.oneMonth:
-        return '1M';
+        return '1 tháng';
       case TimeRange.sixMonths:
-        return '6M';
+        return '6 tháng';
       case TimeRange.oneYear:
-        return '1Y';
+        return '1 năm';
     }
   }
 
@@ -50,25 +74,20 @@ class DashboardController extends MyController with UIMixin {
     'DE': 'December',
   };
 
-  final List<ChartSampleData> chartData =
-      [
-        'Jan',
-        'Feb',
-        'Mar',
-        'Apr',
-        'May',
-        'Jun',
-        'Jul',
-        'Aug',
-        'Sep',
-        'Oct',
-        'Nov',
-        'Dec',
-      ].map((month) {
-        final random = Random();
-        final y = random.nextInt(70) + 1;
-        return ChartSampleData(x: month, y: y, yValue: y * 100);
-      }).toList();
+  List<ChartSampleData> chartData = [
+    ChartSampleData(x: 'T1', y: 24, yValue: 2400),
+    ChartSampleData(x: 'T2', y: 28, yValue: 2800),
+    ChartSampleData(x: 'T3', y: 38, yValue: 3800),
+    ChartSampleData(x: 'T4', y: 54, yValue: 5400),
+    ChartSampleData(x: 'T5', y: 32, yValue: 3200),
+    ChartSampleData(x: 'T6', y: 41, yValue: 4100),
+    ChartSampleData(x: 'T7', y: 63, yValue: 6300),
+    ChartSampleData(x: 'T8', y: 47, yValue: 4700),
+    ChartSampleData(x: 'T9', y: 57, yValue: 5700),
+    ChartSampleData(x: 'T10', y: 36, yValue: 3600),
+    ChartSampleData(x: 'T11', y: 44, yValue: 4400),
+    ChartSampleData(x: 'T12', y: 59, yValue: 5900),
+  ];
 
   final TooltipBehavior chart = TooltipBehavior(
     enable: true,
@@ -78,7 +97,7 @@ class DashboardController extends MyController with UIMixin {
   // Giả định bạn đã định nghĩa class VietnamRevenueDetails và MapColorMapper ở ngoài class.
   void onInit() {
     // 1. Dữ liệu Doanh thu Việt Nam
-    List<VietnamRevenueDetails> vietnamRevenueData = <VietnamRevenueDetails>[
+    vietnamRevenueData = <VietnamRevenueDetails>[
       // Miền Bắc
       const VietnamRevenueDetails(
         provinceName: 'Hà Nội',
@@ -147,7 +166,6 @@ class DashboardController extends MyController with UIMixin {
         revenueValue: 12.4,
         label: 'KG',
       ),
-
       // Bổ sung hai quần đảo
       const VietnamRevenueDetails(
         provinceName: 'Hoàng Sa',

@@ -1,0 +1,474 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_core/helper/theme/app_notifier.dart';
+import 'package:flutter_core/helper/utils/my_shadow.dart';
+import 'package:flutter_core/helper/utils/ui_mixins.dart';
+import 'package:flutter_core/helper/widgets/my_breadcrumb.dart';
+import 'package:flutter_core/helper/widgets/my_breadcrumb_item.dart';
+import 'package:flutter_core/helper/widgets/my_card.dart';
+import 'package:flutter_core/helper/widgets/my_container.dart';
+import 'package:flutter_core/helper/widgets/my_flex.dart';
+import 'package:flutter_core/helper/widgets/my_flex_item.dart';
+import 'package:flutter_core/helper/widgets/my_spacing.dart';
+import 'package:flutter_core/helper/widgets/my_text.dart';
+import 'package:flutter_core/helper/widgets/responsive.dart';
+import 'package:flutter_core/views/layout/layout.dart';
+import 'package:flutter_core/widgets/app_input.dart';
+import 'package:provider/provider.dart';
+import 'package:remixicon/remixicon.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class AiConfigScreen extends StatefulWidget {
+  const AiConfigScreen({super.key});
+
+  @override
+  State<AiConfigScreen> createState() => _AiConfigScreenState();
+}
+
+class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
+  static const _storageKey = 'paia_ai_config';
+
+  final _apiKeyController = TextEditingController();
+  final _endpointController = TextEditingController(
+    text: 'https://generativelanguage.googleapis.com/v1beta',
+  );
+  final _contextController = TextEditingController(
+    text:
+        'Bạn là trợ lý AI của PAIA. Hãy trả lời ngắn gọn, chính xác bằng tiếng Việt và đề xuất giao diện trực quan khi phù hợp.',
+  );
+  final _maxTokensController = TextEditingController(text: '2048');
+
+  bool _hideApiKey = true;
+  bool _enableGenUi = true;
+  bool _enableMemory = true;
+  bool _isSaving = false;
+  double _temperature = 0.7;
+  String _selectedModel = 'Gemini 2.5 Flash';
+  String _responseLanguage = 'Tiếng Việt';
+
+  static const _models = [
+    'Gemini 2.5 Flash',
+    'Gemini 2.5 Pro',
+    'GPT-4o',
+    'Claude 3.7 Sonnet',
+  ];
+
+  static const _languages = [
+    'Tiếng Việt',
+    'English',
+    'Tự động theo người dùng',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedConfig();
+  }
+
+  @override
+  void dispose() {
+    _apiKeyController.dispose();
+    _endpointController.dispose();
+    _contextController.dispose();
+    _maxTokensController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSavedConfig() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_storageKey);
+    if (raw == null || raw.isEmpty || !mounted) return;
+
+    try {
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      setState(() {
+        _apiKeyController.text = data['apiKey'] as String? ?? '';
+        _endpointController.text =
+            data['endpoint'] as String? ?? _endpointController.text;
+        _contextController.text =
+            data['contextAi'] as String? ?? _contextController.text;
+        _maxTokensController.text =
+            data['maxTokens'] as String? ?? _maxTokensController.text;
+        _temperature = (data['temperature'] as num?)?.toDouble() ?? 0.7;
+        final model = data['model'] as String?;
+        if (model != null && _models.contains(model)) _selectedModel = model;
+        final lang = data['language'] as String?;
+        if (lang != null && _languages.contains(lang)) {
+          _responseLanguage = lang;
+        }
+        _enableGenUi = data['enableGenUi'] as bool? ?? true;
+        _enableMemory = data['enableMemory'] as bool? ?? true;
+      });
+    } catch (_) {
+      // Ignore malformed stored config and keep defaults.
+    }
+  }
+
+  Future<void> _saveConfig() async {
+    setState(() => _isSaving = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _storageKey,
+        jsonEncode({
+          'apiKey': _apiKeyController.text.trim(),
+          'endpoint': _endpointController.text.trim(),
+          'contextAi': _contextController.text.trim(),
+          'maxTokens': _maxTokensController.text.trim(),
+          'temperature': _temperature,
+          'model': _selectedModel,
+          'language': _responseLanguage,
+          'enableGenUi': _enableGenUi,
+          'enableMemory': _enableMemory,
+        }),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Đã lưu cấu hình AI thành công!'),
+          backgroundColor: contentTheme.primary,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  void _resetDefaults() {
+    setState(() {
+      _apiKeyController.clear();
+      _endpointController.text =
+          'https://generativelanguage.googleapis.com/v1beta';
+      _contextController.text =
+          'Bạn là trợ lý AI của PAIA. Hãy trả lời ngắn gọn, chính xác bằng tiếng Việt và đề xuất giao diện trực quan khi phù hợp.';
+      _maxTokensController.text = '2048';
+      _temperature = 0.7;
+      _selectedModel = _models.first;
+      _responseLanguage = _languages.first;
+      _enableGenUi = true;
+      _enableMemory = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    context.watch<AppNotifier>();
+
+    return Layout(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              MyText.titleMedium('Cấu hình', fontSize: 18, fontWeight: 600),
+            ],
+          ),
+          MySpacing.height(flexSpacing),
+          MyFlex(
+            children: [
+              MyFlexItem(sizes: 'lg-8', child: _buildConnectionCard()),
+              MyFlexItem(sizes: 'lg-4', child: _buildParametersCard()),
+            ],
+          ),
+          MySpacing.height(20),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _isSaving ? null : _resetDefaults,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: contentTheme.cardText,
+                    side: BorderSide(color: contentTheme.cardBorder),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(RemixIcons.refresh_line, size: 17),
+                  label: const Text('Khôi phục mặc định'),
+                ),
+                ElevatedButton.icon(
+                  onPressed: _isSaving ? null : _saveConfig,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: contentTheme.primary,
+                    foregroundColor: contentTheme.onPrimary,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 22,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: _isSaving
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: contentTheme.onPrimary,
+                          ),
+                        )
+                      : const Icon(RemixIcons.save_3_line, size: 17),
+                  label: Text(_isSaving ? 'Đang lưu...' : 'Lưu cấu hình'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildConnectionCard() {
+    return MyCard(
+      shadow: MyShadow(elevation: 0.4),
+      borderRadiusAll: 12,
+      paddingAll: 20,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          MyText.titleMedium('Kết nối & Ngữ cảnh AI', fontWeight: 600),
+          MySpacing.height(4),
+          MyText.bodySmall(
+            'Thiết lập khóa API, mô hình và ngữ cảnh hệ thống cho trợ lý AI.',
+            muted: true,
+          ),
+          MySpacing.height(18),
+          AppInput(
+            controller: _apiKeyController,
+            label: 'API Key',
+            hintText: 'Nhập khóa API (ví dụ: AIza... hoặc sk-...)',
+            helperText: 'Khóa được lưu cục bộ trên trình duyệt/thiết bị.',
+            obscureText: _hideApiKey,
+            prefixIcon: Icon(
+              RemixIcons.key_2_line,
+              size: 17,
+              color: contentTheme.cardTextMuted,
+            ),
+            suffixIcon: IconButton(
+              tooltip: _hideApiKey ? 'Hiện API Key' : 'Ẩn API Key',
+              onPressed: () => setState(() => _hideApiKey = !_hideApiKey),
+              icon: Icon(
+                _hideApiKey ? RemixIcons.eye_line : RemixIcons.eye_off_line,
+                size: 17,
+                color: contentTheme.cardTextMuted,
+              ),
+            ),
+          ),
+          MySpacing.height(16),
+          MyFlex(
+            contentPadding: false,
+            children: [
+              MyFlexItem(
+                sizes: 'lg-6 md-6',
+                child: _buildDropdown(
+                  label: 'Mô hình AI (Model)',
+                  value: _selectedModel,
+                  items: _models,
+                  icon: RemixIcons.robot_2_line,
+                  onChanged: (value) {
+                    if (value != null) setState(() => _selectedModel = value);
+                  },
+                ),
+              ),
+              MyFlexItem(
+                sizes: 'lg-6 md-6',
+                child: AppInput(
+                  controller: _endpointController,
+                  label: 'Endpoint API',
+                  hintText: 'https://...',
+                  prefixIcon: Icon(
+                    RemixIcons.link_m,
+                    size: 17,
+                    color: contentTheme.cardTextMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          MySpacing.height(16),
+          AppInput(
+            controller: _contextController,
+            label: 'Context AI (System Prompt)',
+            hintText: 'Nhập vai trò, phong cách trả lời và nghiệp vụ cho AI...',
+            helperText:
+                'Nội dung này được gửi kèm ở đầu mỗi hội thoại để định hướng AI.',
+            minLines: 5,
+            maxLines: 8,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildParametersCard() {
+    return MyCard(
+      shadow: MyShadow(elevation: 0.4),
+      borderRadiusAll: 12,
+      paddingAll: 20,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          MyText.titleMedium('Tham số & Hành vi', fontWeight: 600),
+          MySpacing.height(4),
+          MyText.bodySmall(
+            'Tinh chỉnh mức độ sáng tạo và giới hạn phản hồi.',
+            muted: true,
+          ),
+          MySpacing.height(18),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              MyText.labelMedium('Độ sáng tạo (Temperature)', fontWeight: 600),
+              MyContainer(
+                padding: MySpacing.xy(10, 4),
+                borderRadiusAll: 100,
+                color: contentTheme.primary.withValues(alpha: 0.14),
+                child: MyText.labelSmall(
+                  _temperature.toStringAsFixed(1),
+                  color: contentTheme.primary,
+                  fontWeight: 600,
+                ),
+              ),
+            ],
+          ),
+          Slider(
+            value: _temperature,
+            min: 0.0,
+            max: 1.0,
+            divisions: 10,
+            onChanged: (value) => setState(() => _temperature = value),
+          ),
+          MySpacing.height(12),
+          AppInput(
+            controller: _maxTokensController,
+            label: 'Giới hạn Token tối đa (Max Tokens)',
+            hintText: '2048',
+            keyboardType: TextInputType.number,
+            prefixIcon: Icon(
+              RemixIcons.hashtag,
+              size: 16,
+              color: contentTheme.cardTextMuted,
+            ),
+          ),
+          MySpacing.height(16),
+          _buildDropdown(
+            label: 'Ngôn ngữ phản hồi mặc định',
+            value: _responseLanguage,
+            items: _languages,
+            icon: RemixIcons.translate_2,
+            onChanged: (value) {
+              if (value != null) setState(() => _responseLanguage = value);
+            },
+          ),
+          MySpacing.height(16),
+          Divider(color: contentTheme.cardBorder),
+          MySpacing.height(8),
+          _buildSwitchRow(
+            title: 'Tự động sinh giao diện (GenUI)',
+            subtitle: 'Cho phép AI dựng biểu đồ, bảng và form tương tác.',
+            value: _enableGenUi,
+            onChanged: (val) => setState(() => _enableGenUi = val),
+          ),
+          MySpacing.height(10),
+          _buildSwitchRow(
+            title: 'Ghi nhớ ngữ cảnh hội thoại',
+            subtitle: 'Giữ lại lịch sử các câu hỏi trước trong phiên.',
+            value: _enableMemory,
+            onChanged: (val) => setState(() => _enableMemory = val),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDropdown({
+    required String label,
+    required String value,
+    required List<String> items,
+    required IconData icon,
+    required ValueChanged<String?> onChanged,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        MyText.labelMedium(label, fontWeight: 600),
+        MySpacing.height(6),
+        DropdownButtonFormField<String>(
+          initialValue: value,
+          onChanged: onChanged,
+          style: TextStyle(fontSize: 13, color: contentTheme.onBackground),
+          dropdownColor: contentTheme.cardBackground,
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: contentTheme.background,
+            isDense: true,
+            prefixIcon: Icon(icon, size: 17, color: contentTheme.cardTextMuted),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: contentTheme.cardBorder),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: contentTheme.cardBorder),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: contentTheme.primary, width: 1.2),
+            ),
+          ),
+          items: items
+              .map(
+                (item) => DropdownMenuItem<String>(
+                  value: item,
+                  child: Text(item, overflow: TextOverflow.ellipsis),
+                ),
+              )
+              .toList(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSwitchRow({
+    required String title,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              MyText.bodySmall(title, fontWeight: 600),
+              MySpacing.height(2),
+              MyText.labelSmall(subtitle, muted: true),
+            ],
+          ),
+        ),
+        Switch(
+          value: value,
+          activeThumbColor: contentTheme.primary,
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+}

@@ -7,10 +7,7 @@ class GenUiTransportResponse {
   final String text;
   final GenUiSurfacePayload? surface;
 
-  const GenUiTransportResponse({
-    required this.text,
-    this.surface,
-  });
+  const GenUiTransportResponse({required this.text, this.surface});
 }
 
 /// Interface giao tiếp giữa GenUI Controller và AI Backend / Mock.
@@ -66,7 +63,7 @@ class MockGenUiTransport implements GenUiTransport {
                   'title': 'Bước tiếp theo',
                   'actions': [
                     {'label': 'Xem Lịch (Calendar)', 'route': '/app/calendar'},
-                    {'label': 'Về Dashboard', 'route': '/dashboard'},
+                    {'label': 'Về Office chat', 'route': '/chat'},
                   ],
                 },
               ),
@@ -102,7 +99,8 @@ class MockGenUiTransport implements GenUiTransport {
         q.contains('thống kê') ||
         q.contains('báo cáo')) {
       return GenUiTransportResponse(
-        text: 'Dưới đây là tổng hợp KPI và biểu đồ doanh thu tuần vừa qua được dựng bằng GenUI:',
+        text:
+            'Dưới đây là tổng hợp KPI và biểu đồ doanh thu tuần vừa qua được dựng bằng GenUI:',
         surface: GenUiSurfacePayload(
           surfaceId: 'kpi_chart_${DateTime.now().millisecondsSinceEpoch}',
           components: const [
@@ -163,7 +161,8 @@ class MockGenUiTransport implements GenUiTransport {
         q.contains('table') ||
         q.contains('nhân viên')) {
       return GenUiTransportResponse(
-        text: 'Mình đã tổng hợp danh sách đơn hàng gần nhất dưới dạng bảng động:',
+        text:
+            'Mình đã tổng hợp danh sách đơn hàng gần nhất dưới dạng bảng động:',
         surface: GenUiSurfacePayload(
           surfaceId: 'table_${DateTime.now().millisecondsSinceEpoch}',
           components: const [
@@ -202,7 +201,8 @@ class MockGenUiTransport implements GenUiTransport {
         q.contains('việc') ||
         q.contains('nhập')) {
       return GenUiTransportResponse(
-        text: 'Mình đã tạo nhanh biểu mẫu giao việc. Bạn nhập thông tin và bấm Gửi để xem GenUI phản hồi:',
+        text:
+            'Mình đã tạo nhanh biểu mẫu giao việc. Bạn nhập thông tin và bấm Gửi để xem GenUI phản hồi:',
         surface: GenUiSurfacePayload(
           surfaceId: 'form_${DateTime.now().millisecondsSinceEpoch}',
           components: const [
@@ -255,7 +255,7 @@ class MockGenUiTransport implements GenUiTransport {
               props: {
                 'title': 'Điều hướng nhanh',
                 'actions': [
-                  {'label': 'Dashboard', 'route': '/dashboard'},
+                  {'label': 'Office chat', 'route': '/chat'},
                   {'label': 'Calendar', 'route': '/app/calendar'},
                   {'label': 'Email Inbox', 'route': '/email/inbox'},
                   {'label': 'Charts', 'route': '/components/chart'},
@@ -269,7 +269,8 @@ class MockGenUiTransport implements GenUiTransport {
 
     // 6. Mặc định: giới thiệu khả năng của GenUI Demo
     return GenUiTransportResponse(
-      text: 'Mình đang chạy ở chế độ GenUI Demo. Bạn thử chọn một yêu cầu bên dưới để xem AI tự lắp ghép Widget động nhé:',
+      text:
+          'Mình đang chạy ở chế độ GenUI Demo. Bạn thử chọn một yêu cầu bên dưới để xem AI tự lắp ghép Widget động nhé:',
       surface: GenUiSurfacePayload(
         surfaceId: 'welcome_${DateTime.now().millisecondsSinceEpoch}',
         components: [
@@ -305,10 +306,7 @@ class ApiGenUiTransport implements GenUiTransport {
   final String endpointUrl;
   final String? bearerToken;
 
-  ApiGenUiTransport({
-    required this.endpointUrl,
-    this.bearerToken,
-  });
+  ApiGenUiTransport({required this.endpointUrl, this.bearerToken});
 
   @override
   String get modeLabel => 'API';
@@ -323,24 +321,31 @@ class ApiGenUiTransport implements GenUiTransport {
     try {
       final uri = Uri.parse(endpointUrl);
       final request = await client.postUrl(uri);
-      request.headers.set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
+      request.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'application/json; charset=utf-8',
+      );
       if (bearerToken != null && bearerToken!.isNotEmpty) {
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearerToken');
+        request.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Bearer $bearerToken',
+        );
       }
 
       final payload = {
         'prompt': prompt,
         if (action != null) 'action': action.toJson(),
         'history': history
-            .map((m) => {
-                  'role': m.isUser ? 'user' : 'assistant',
-                  'text': m.text,
-                })
+            .map(
+              (m) => {'role': m.isUser ? 'user' : 'assistant', 'text': m.text},
+            )
             .toList(),
       };
       request.add(utf8.encode(jsonEncode(payload)));
 
-      final response = await request.close().timeout(const Duration(seconds: 30));
+      final response = await request.close().timeout(
+        const Duration(seconds: 30),
+      );
       final rawBody = await response.transform(utf8.decoder).join();
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -353,7 +358,9 @@ class ApiGenUiTransport implements GenUiTransport {
       return GenUiTransportResponse(
         text: text,
         surface: surfaceJson is Map
-            ? GenUiSurfacePayload.fromJson(Map<String, dynamic>.from(surfaceJson))
+            ? GenUiSurfacePayload.fromJson(
+                Map<String, dynamic>.from(surfaceJson),
+              )
             : null,
       );
     } finally {

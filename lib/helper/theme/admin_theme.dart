@@ -38,11 +38,11 @@ class LeftBarTheme {
   final Color activeItemColor, activeItemBackground;
 
   LeftBarTheme({
-    this.background = const Color(0xff1b2c3f),
-    this.onBackground = const Color(0xffdcdcdc),
-    this.labelColor = const Color(0xff879baf),
-    this.activeItemColor = const Color(0xffffffff),
-    this.activeItemBackground = const Color(0xff363c44),
+    this.background = const Color(0xfff4f5f7),
+    this.onBackground = const Color(0xff313a46),
+    this.labelColor = const Color(0xff495057),
+    this.activeItemColor = const Color(0xffee1c4a),
+    this.activeItemBackground = const Color(0xfffde8ed),
   });
 
   //--------------------------------------  Left Bar Theme ----------------------------------------//
@@ -52,7 +52,7 @@ class LeftBarTheme {
   static final LeftBarTheme darkLeftBarTheme = LeftBarTheme(
     background: const Color(0xff252b3b),
     onBackground: const Color(0xffdcdcdc),
-    labelColor: const Color(0xff879baf),
+    labelColor: const Color(0xff9ca3af),
     activeItemBackground: const Color(0xff363c44),
     activeItemColor: const Color(0xffffffff),
   );
@@ -86,7 +86,7 @@ class RightBarTheme {
 
   RightBarTheme({
     this.disabled = const Color(0xffffffff),
-    this.activeSwitchBorderColor = const Color(0xff009678),
+    this.activeSwitchBorderColor = const Color(0xffee1c4a),
     this.inactiveSwitchBorderColor = const Color(0xffdee2e6),
     this.onDisabled = const Color(0xff313a46),
   });
@@ -96,13 +96,13 @@ class RightBarTheme {
   static final RightBarTheme lightRightBarTheme = RightBarTheme(
     disabled: const Color(0xffffffff),
     onDisabled: const Color(0xffdee2e6),
-    activeSwitchBorderColor: const Color(0xff009678),
+    activeSwitchBorderColor: const Color(0xffee1c4a),
     inactiveSwitchBorderColor: const Color(0xffdee2e6),
   );
 
   static final RightBarTheme darkRightBarTheme = RightBarTheme(
     disabled: const Color(0xff444d57),
-    activeSwitchBorderColor: const Color(0xff009678),
+    activeSwitchBorderColor: const Color(0xffee1c4a),
     inactiveSwitchBorderColor: const Color(0xffdee2e6),
     onDisabled: const Color(0xff515a65),
   );
@@ -156,7 +156,7 @@ class ContentTheme {
   ContentTheme({
     this.background = const Color(0xfff0f0f0),
     this.onBackground = const Color(0xffF1F1F2),
-    this.primary = const Color(0xff0bb197),
+    this.primary = const Color(0xffee1c4a),
     this.onPrimary = const Color(0xffffffff),
     this.disabled = const Color(0xffffffff),
     this.onDisabled = const Color(0xffffffff),

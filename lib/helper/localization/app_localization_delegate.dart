@@ -1,26 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:flutter_core/helper/localization/language.dart';
-import 'package:flutter_core/helper/theme/app_notifier.dart';
+import 'package:flutter_core/helper/localization/translator.dart';
 
-class AppLocalizationsDelegate extends LocalizationsDelegate {
-  final BuildContext context;
-
-  const AppLocalizationsDelegate(this.context);
+/// Loads the project's JSON dictionary for the currently selected locale.
+class AppLocalizationsDelegate extends LocalizationsDelegate<String> {
+  const AppLocalizationsDelegate();
 
   @override
   bool isSupported(Locale locale) =>
       Language.getLanguagesCodes().contains(locale.languageCode);
 
   @override
-  Future load(Locale locale) => _load(locale);
-
-  Future _load(Locale locale) async {
-    Provider.of<AppNotifier>(context, listen: false)
-        .changeLanguage(Language.getLanguageFromCode(locale.languageCode));
-    return;
+  Future<String> load(Locale locale) async {
+    final language = Language.getLanguageFromCode(locale.languageCode);
+    await Translator.changeLanguage(language);
+    return locale.languageCode;
   }
 
   @override
-  bool shouldReload(LocalizationsDelegate old) => false;
+  bool shouldReload(AppLocalizationsDelegate old) => false;
 }

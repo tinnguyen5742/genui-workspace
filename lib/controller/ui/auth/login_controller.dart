@@ -51,7 +51,7 @@ class LoginController extends MyController {
             Uri.parse(
               ModalRoute.of(Get.context!)?.settings.name ?? "",
             ).queryParameters['next'] ??
-            "/dashboard";
+            "/chat";
         Get.toNamed(nextUrl);
       }
       loading = false;

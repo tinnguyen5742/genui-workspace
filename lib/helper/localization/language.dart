@@ -8,15 +8,8 @@ class Language {
   final String languageName;
 
   static List<Language> languages = [
-    Language(Locale('en'), "English"),
-    Language(Locale('hi'), "हिंदी"),
-    Language(Locale('es'), "Español"),
-    Language(
-      Locale('ar'),
-      "عربي",
-      true,
-    ),
-    Language(Locale('fr'), "Français"),
+    Language(const Locale('en'), "English"),
+    Language(const Locale('vi'), "Tiếng Việt"),
   ];
 
   Language(this.locale, this.languageName, [this.supportRTL = false]);
@@ -66,5 +59,37 @@ class Language {
   @override
   String toString() {
     return 'Language{locale: $locale, isRTL: $supportRTL, languageName: $languageName}';
+  }
+}
+
+class LanguageFlag extends StatelessWidget {
+  final Language language;
+  final double width;
+  final double height;
+
+  const LanguageFlag({
+    super.key,
+    required this.language,
+    required this.width,
+    required this.height,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (language.locale.languageCode == 'vi') {
+      return Image.asset(
+        'assets/lang/${language.locale.languageCode}.jpg',
+        width: width,
+        height: height,
+        fit: BoxFit.cover,
+      );
+    }
+
+    return Image.asset(
+      'assets/lang/${language.locale.languageCode}.jpg',
+      width: width,
+      height: height,
+      fit: BoxFit.cover,
+    );
   }
 }

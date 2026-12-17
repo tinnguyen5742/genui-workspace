@@ -7,7 +7,7 @@ ThemeData get theme => AppTheme.theme;
 
 class AppTheme {
   static ThemeType themeType = ThemeType.light;
-  static TextDirection textDirection = TextDirection.rtl;
+  static TextDirection textDirection = TextDirection.ltr;
 
   static ThemeData theme = getTheme();
 
@@ -64,7 +64,7 @@ class AppTheme {
     brightness: Brightness.light,
 
     /// Primary Color
-    primaryColor: Color(0xff0bb197),
+    primaryColor: Color(0xffee1c4a),
     scaffoldBackgroundColor: Color(0xfff3f3f4),
     canvasColor: Colors.transparent,
 
@@ -83,12 +83,12 @@ class AppTheme {
 
     /// Floating Action Theme
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: Color(0xff0bb197),
+      backgroundColor: Color(0xffee1c4a),
       splashColor: Color(0xffeeeeee).withAlpha(100),
       highlightElevation: 8,
       elevation: 4,
-      focusColor: Color(0xff0bb197),
-      hoverColor: Color(0xff0bb197),
+      focusColor: Color(0xffee1c4a),
+      hoverColor: Color(0xffee1c4a),
       foregroundColor: Color(0xffeeeeee),
     ),
 
@@ -102,16 +102,16 @@ class AppTheme {
     /// Tab bar Theme
     tabBarTheme: TabBarThemeData(
       unselectedLabelColor: Color(0xff495057),
-      labelColor: Color(0xff0bb197),
+      labelColor: Color(0xffee1c4a),
       indicatorSize: TabBarIndicatorSize.label,
-      indicator: UnderlineTabIndicator(borderSide: BorderSide(color: Color(0xff0bb197), width: 2.0)),
+      indicator: UnderlineTabIndicator(borderSide: BorderSide(color: Color(0xffee1c4a), width: 2.0)),
     ),
 
     /// CheckBox theme
-    checkboxTheme: CheckboxThemeData(checkColor: WidgetStateProperty.all(Color(0xffeeeeee)), fillColor: WidgetStateProperty.all(Color(0xff0bb197))),
+    checkboxTheme: CheckboxThemeData(checkColor: WidgetStateProperty.all(Color(0xffeeeeee)), fillColor: WidgetStateProperty.all(Color(0xffee1c4a))),
 
     /// Radio theme
-    radioTheme: RadioThemeData(fillColor: WidgetStateProperty.all(Color(0xff0bb197))),
+    radioTheme: RadioThemeData(fillColor: WidgetStateProperty.all(Color(0xffee1c4a))),
 
     ///Switch Theme
     switchTheme: SwitchThemeData(
@@ -125,7 +125,7 @@ class AppTheme {
       thumbColor: WidgetStateProperty.resolveWith((state) {
         const Set<WidgetState> interactiveStates = <WidgetState>{WidgetState.pressed, WidgetState.hovered, WidgetState.focused, WidgetState.selected};
         if (state.any(interactiveStates.contains)) {
-          return Color(0xff0bb197);
+          return Color(0xffee1c4a);
         }
         return null;
       }),
@@ -133,11 +133,11 @@ class AppTheme {
 
     /// Slider Theme
     sliderTheme: SliderThemeData(
-      activeTrackColor: Color(0xff0bb197),
-      inactiveTrackColor: Color(0xff0bb197).withAlpha(140),
+      activeTrackColor: Color(0xffee1c4a),
+      inactiveTrackColor: Color(0xffee1c4a).withAlpha(140),
       trackShape: RoundedRectSliderTrackShape(),
       trackHeight: 4.0,
-      thumbColor: Color(0xff0bb197),
+      thumbColor: Color(0xffee1c4a),
       thumbShape: RoundSliderThumbShape(enabledThumbRadius: 10.0),
       overlayShape: RoundSliderOverlayShape(overlayRadius: 24.0),
       tickMarkShape: RoundSliderTickMarkShape(),
@@ -150,7 +150,7 @@ class AppTheme {
     splashColor: Colors.white.withAlpha(100),
     highlightColor: Color(0xffeeeeee),
     colorScheme: ColorScheme.fromSeed(
-      seedColor: Color(0xff0bb197),
+      seedColor: Color(0xffee1c4a),
       brightness: Brightness.light,
     ).copyWith(surface: Color(0xffffffff)).copyWith(error: Color(0xfff0323c)),
   );
@@ -163,7 +163,7 @@ class AppTheme {
     brightness: Brightness.dark,
 
     /// Primary Color
-    primaryColor: Color(0xff0bb197),
+    primaryColor: Color(0xffee1c4a),
 
     /// Scaffold and Background color
     scaffoldBackgroundColor: Color(0xff1d222e),
@@ -180,7 +180,7 @@ class AppTheme {
     inputDecorationTheme: InputDecorationTheme(
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.all(Radius.circular(4)),
-        borderSide: BorderSide(width: 1, color: Color(0xff0bb197)),
+        borderSide: BorderSide(width: 1, color: Color(0xffee1c4a)),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.all(Radius.circular(4)),
@@ -198,12 +198,12 @@ class AppTheme {
 
     /// Floating Action Theme
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: Color(0xff0bb197),
+      backgroundColor: Color(0xffee1c4a),
       splashColor: Colors.white.withAlpha(100),
       highlightElevation: 8,
       elevation: 4,
-      focusColor: Color(0xff0bb197),
-      hoverColor: Color(0xff0bb197),
+      focusColor: Color(0xffee1c4a),
+      hoverColor: Color(0xffee1c4a),
       foregroundColor: Colors.white,
     ),
 
@@ -213,9 +213,9 @@ class AppTheme {
     /// Tab bar Theme
     tabBarTheme: TabBarThemeData(
       unselectedLabelColor: Color(0xff495057),
-      labelColor: Color(0xff0bb197),
+      labelColor: Color(0xffee1c4a),
       indicatorSize: TabBarIndicatorSize.label,
-      indicator: UnderlineTabIndicator(borderSide: BorderSide(color: Color(0xff0bb197), width: 2.0)),
+      indicator: UnderlineTabIndicator(borderSide: BorderSide(color: Color(0xffee1c4a), width: 2.0)),
     ),
 
     ///Switch Theme
@@ -230,7 +230,7 @@ class AppTheme {
       thumbColor: WidgetStateProperty.resolveWith((state) {
         const Set<WidgetState> interactiveStates = <WidgetState>{WidgetState.pressed, WidgetState.hovered, WidgetState.focused, WidgetState.selected};
         if (state.any(interactiveStates.contains)) {
-          return Color(0xff0bb197);
+          return Color(0xffee1c4a);
         }
         return null;
       }),
@@ -238,11 +238,11 @@ class AppTheme {
 
     /// Slider Theme
     sliderTheme: SliderThemeData(
-      activeTrackColor: Color(0xff0bb197),
-      inactiveTrackColor: Color(0xff0bb197).withAlpha(100),
+      activeTrackColor: Color(0xffee1c4a),
+      inactiveTrackColor: Color(0xffee1c4a).withAlpha(100),
       trackShape: RoundedRectSliderTrackShape(),
       trackHeight: 4.0,
-      thumbColor: Color(0xff0bb197),
+      thumbColor: Color(0xffee1c4a),
       thumbShape: RoundSliderThumbShape(enabledThumbRadius: 10.0),
       overlayShape: RoundSliderOverlayShape(overlayRadius: 24.0),
       tickMarkShape: RoundSliderTickMarkShape(),
@@ -254,7 +254,7 @@ class AppTheme {
     highlightColor: Colors.white.withAlpha(28),
     splashColor: Colors.white.withAlpha(56),
     colorScheme: ColorScheme.fromSeed(
-      seedColor: Color(0xff0bb197),
+      seedColor: Color(0xffee1c4a),
       brightness: Brightness.dark,
     ).copyWith(surface: Color(0xff161616)).copyWith(error: Colors.orange),
   );

@@ -235,5 +235,22 @@
   "oK": "Ok",
   "Basic": "Basic",
   "i_agree_with": "I agree with",
-  "search": "Search"
+  "search": "Search",
+  "office": "Office",
+  "overview": "Overview",
+  "workflows": "Workflows",
+  "knowledge": "Knowledge",
+  "search_customers": "Search customers...",
+  "search_rooms": "Search rooms",
+  "new_conversation": "New conversation",
+  "group": "GROUP",
+  "agent": "Agent",
+  "refresh_conversation": "Refresh conversation",
+  "ask_ai": "Ask AI or request UI creation...",
+  "collapse_menu": "Collapse menu",
+  "search_everything": "Search jobs, customers, agents...",
+  "select_organization": "Select organization",
+  "light_mode": "Light mode",
+  "dark_mode": "Dark mode",
+  "organization_name": "Tan Dung Fish Farm"
 }

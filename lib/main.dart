@@ -22,10 +22,12 @@ Future<void> main() async {
   AppStyle.init();
   await ThemeCustomizer.init();
 
-  runApp(ChangeNotifierProvider<AppNotifier>(
-    create: (context) => AppNotifier(),
-    child: MyApp(),
-  ));
+  runApp(
+    ChangeNotifierProvider<AppNotifier>(
+      create: (context) => AppNotifier(),
+      child: MyApp(),
+    ),
+  );
 }
 
 class MyApp extends StatelessWidget {
@@ -40,21 +42,23 @@ class MyApp extends StatelessWidget {
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
           themeMode: ThemeCustomizer.instance.theme,
+          locale: ThemeCustomizer.instance.currentLanguage.locale,
           navigatorKey: NavigationService.navigatorKey,
           initialRoute: "/auth/login",
           getPages: getPageRoute(),
           builder: (context, child) {
             NavigationService.registerContext(context);
             return Directionality(
-                textDirection: AppTheme.textDirection,
-                child: child ?? Container());
+              textDirection: AppTheme.textDirection,
+              child: child ?? Container(),
+            );
           },
           localizationsDelegates: [
-            AppLocalizationsDelegate(context),
+            const AppLocalizationsDelegate(),
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
-            FlutterQuillLocalizations.delegate
+            FlutterQuillLocalizations.delegate,
           ],
           supportedLocales: Language.getLocales(),
         );

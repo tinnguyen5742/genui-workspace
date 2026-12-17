@@ -12,7 +12,13 @@ class SignUpController extends MyController {
   @override
   void onInit() {
     super.onInit();
-    basicValidator.addField('email', required: true, label: "Email", validators: [MyEmailValidator()], controller: TextEditingController());
+    basicValidator.addField(
+      'email',
+      required: true,
+      label: "Email",
+      validators: [MyEmailValidator()],
+      controller: TextEditingController(),
+    );
     basicValidator.addField(
       'name',
       required: true,
@@ -42,7 +48,11 @@ class SignUpController extends MyController {
         basicValidator.validateForm();
         basicValidator.clearErrors();
       }
-      String nextUrl = Uri.parse(ModalRoute.of(Get.context!)?.settings.name ?? "").queryParameters['next'] ?? "/dashboard";
+      String nextUrl =
+          Uri.parse(
+            ModalRoute.of(Get.context!)?.settings.name ?? "",
+          ).queryParameters['next'] ??
+          "/chat";
       Get.toNamed(nextUrl);
       update();
     }

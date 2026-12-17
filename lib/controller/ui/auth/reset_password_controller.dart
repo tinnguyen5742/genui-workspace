@@ -28,7 +28,7 @@ class ResetPasswordController extends MyController {
         basicValidator.validateForm();
         basicValidator.clearErrors();
       }
-      Get.toNamed('/dashboard');
+      Get.toNamed('/chat');
       update();
     }
   }

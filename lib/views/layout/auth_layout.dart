@@ -54,15 +54,6 @@ class AuthLayout extends StatelessWidget with UIMixin {
         clipBehavior: Clip.antiAliasWithSaveLayer,
         children: [
           Center(
-            child: Image.asset(
-              'assets/bg.jpg',
-              fit: BoxFit.cover,
-              width: Get.width,
-              height: Get.height,
-            ),
-          ),
-          MyContainer(color: contentTheme.dark.withValues(alpha: 0.6)),
-          Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -80,23 +71,25 @@ class AuthLayout extends StatelessWidget with UIMixin {
                   ],
                 ),
                 MySpacing.height(12),
-                RichText(
-                  textAlign: TextAlign.center,
-                  text: TextSpan(
-                    style: MyTextStyle.bodyMedium(color: Colors.white54),
-                    children: [
-                      TextSpan(text: '© $currentYear Upzet. Crafted with '),
-                      WidgetSpan(
-                        child: Icon(
-                          Icons.favorite,
-                          color: contentTheme.danger,
-                          size: 16,
-                        ),
-                      ),
-                      TextSpan(text: ' by Themesdesign'),
-                    ],
-                  ),
-                ),
+                // RichText(
+                //   textAlign: TextAlign.center,
+                //   text: TextSpan(
+                //     style: MyTextStyle.bodyMedium(
+                //       color: const Color(0xFF181818),
+                //     ),
+                //     children: [
+                //       TextSpan(text: '© $currentYear Upzet. Crafted with '),
+                //       WidgetSpan(
+                //         child: Icon(
+                //           Icons.favorite,
+                //           color: contentTheme.danger,
+                //           size: 16,
+                //         ),
+                //       ),
+                //       TextSpan(text: ' by Themesdesign'),
+                //     ],
+                //   ),
+                // ),
               ],
             ),
           ),

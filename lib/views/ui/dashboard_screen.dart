@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:percent_indicator/circular_percent_indicator.dart';
+import 'package:provider/provider.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
 import 'package:syncfusion_flutter_maps/maps.dart';
 import 'package:flutter_core/controller/ui/dashboard_controller.dart';
+import 'package:flutter_core/helper/theme/app_notifier.dart';
 import 'package:flutter_core/helper/utils/my_shadow.dart';
 import 'package:flutter_core/helper/utils/ui_mixins.dart';
 import 'package:flutter_core/helper/widgets/my_breadcrumb.dart';
@@ -40,6 +42,7 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
 
   @override
   Widget build(BuildContext context) {
+    context.watch<AppNotifier>();
     return GetBuilder(
       init: controller,
       builder: (controller) {
@@ -50,11 +53,10 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   MyText.titleMedium(
-                    "Dashboard",
+                    "Tổng quan",
                     fontSize: 18,
                     fontWeight: 600,
                   ),
-                  MyBreadcrumb(children: [MyBreadcrumbItem(name: 'Dashboard')]),
                 ],
               ),
               MySpacing.height(flexSpacing),
@@ -64,100 +66,51 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
                     sizes: 'lg-3 md-6',
                     child: stats(
                       72,
-                      'Users',
-                      '2.2k',
-                      '0.02%',
+                      'Người dùng hoạt động',
+                      '2,240',
+                      '+12.4%',
                       RemixIcons.arrow_right_up_line,
                     ),
                   ),
                   MyFlexItem(
                     sizes: 'lg-3 md-6',
                     child: stats(
-                      45,
-                      'Views per minute',
-                      '50',
-                      '1.7%',
+                      64,
+                      'Lượt tương tác AI',
+                      '1,480',
+                      '+8.7%',
                       RemixIcons.arrow_right_up_line,
                     ),
                   ),
                   MyFlexItem(
                     sizes: 'lg-3 md-6',
                     child: stats(
-                      54,
-                      'Bounce Rate',
+                      58,
+                      'Đơn hàng mới',
+                      '386',
+                      '+5.2%',
+                      RemixIcons.arrow_right_up_line,
+                    ),
+                  ),
+                  MyFlexItem(
+                    sizes: 'lg-3 md-6',
+                    child: stats(
+                      24,
+                      'Tỷ lệ rời trang',
                       '24.03%',
-                      '0.01%',
+                      '-2.1%',
                       RemixIcons.arrow_right_down_line,
                     ),
                   ),
-                  // MyFlexItem(
-                  //   sizes: 'lg-3 md-6',
-                  //   child: MyCard(
-                  //     shadow: MyShadow(elevation: 0.2),
-                  //     height: 110,
-                  //     child: Row(
-                  //       children: [
-                  //         MyContainer.rounded(
-                  //           color: contentTheme.secondary.withValues(
-                  //             alpha: 0.2,
-                  //           ),
-                  //           paddingAll: 12,
-                  //           child: Icon(RemixIcons.group_line),
-                  //         ),
-                  //         MySpacing.width(12),
-                  //         Expanded(
-                  //           child: Column(
-                  //             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  //             crossAxisAlignment: CrossAxisAlignment.start,
-                  //             children: [
-                  //               MyText.bodyMedium("New Visitors"),
-                  //               MyText.bodyLarge("435", fontWeight: 700),
-                  //               Row(
-                  //                 children: [
-                  //                   MyText.bodyMedium(
-                  //                     '0.01%',
-                  //                     color: contentTheme.success,
-                  //                   ),
-                  //                   MySpacing.width(8),
-                  //                   Icon(
-                  //                     RemixIcons.arrow_right_up_line,
-                  //                     size: 16,
-                  //                     color: contentTheme.success,
-                  //                   ),
-                  //                   MySpacing.width(8),
-                  //                   Expanded(
-                  //                     child: MyText.bodyMedium(
-                  //                       'from previews',
-                  //                       maxLines: 1,
-                  //                     ),
-                  //                   ),
-                  //                 ],
-                  //               ),
-                  //             ],
-                  //           ),
-                  //         ),
-                  //       ],
-                  //     ),
-                  //   ),
-                  // ),
                   MyFlexItem(
                     sizes: 'lg-8',
                     child: MyCard(
-                      shadow: MyShadow(elevation: 1),
+                      shadow: MyShadow(elevation: 0.4),
+                      borderRadiusAll: 12,
                       child: overview(),
                     ),
                   ),
-                  // MyFlexItem(
-                  //   sizes: 'lg-4',
-                  //   child: MyCard(
-                  //     shadow: MyShadow(elevation: 1),
-                  //     child: socialSource(),
-                  //   ),
-                  // ),
-                  // MyFlexItem(sizes: 'lg-4', child: orderStats()),
-                  // MyFlexItem(sizes: 'lg-4', child: notifications()),
                   MyFlexItem(sizes: 'lg-4', child: revenueByLocation()),
-                  // MyFlexItem(child: latestTransaction()),
                 ],
               ),
             ],
@@ -174,53 +127,59 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
     String percentile,
     IconData icon,
   ) {
+    final isDown = icon == RemixIcons.arrow_right_down_line;
+    final trendColor = isDown ? contentTheme.danger : contentTheme.success;
+
     return MyCard(
-      shadow: MyShadow(elevation: 0.2),
-      height: 110,
+      shadow: MyShadow(elevation: 0.3),
+      borderRadiusAll: 12,
+      paddingAll: 16,
       child: Row(
         children: [
-          Container(
-            margin: EdgeInsets.only(right: 16),
-            child: CircularPercentIndicator(
-              radius: 35.0,
-              lineWidth: 6.0,
-              percent: percent / 100,
-              center: MyText.bodyMedium(
-                '${percent.toStringAsFixed(0)}%',
-                fontWeight: 600,
-              ),
-              progressColor: contentTheme.primary,
-              backgroundColor: Colors.blue.shade50,
-              circularStrokeCap: CircularStrokeCap.round,
+          CircularPercentIndicator(
+            radius: 30.0,
+            lineWidth: 5.5,
+            percent: (percent / 100).clamp(0.0, 1.0),
+            center: MyText.labelMedium(
+              '${percent.toStringAsFixed(0)}%',
+              fontWeight: 600,
             ),
+            progressColor: contentTheme.primary,
+            backgroundColor: contentTheme.primary.withValues(alpha: 0.12),
+            circularStrokeCap: CircularStrokeCap.round,
           ),
-          MySpacing.width(12),
+          MySpacing.width(14),
           Expanded(
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                MyText.bodyMedium(title),
-                MyText.bodyLarge(subTitle, fontWeight: 700),
+                MyText.bodySmall(
+                  title,
+                  muted: true,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                MySpacing.height(4),
+                MyText.titleMedium(subTitle, fontWeight: 700, fontSize: 19),
+                MySpacing.height(4),
                 Row(
                   children: [
-                    MyText.bodyMedium(
+                    MyText.labelSmall(
                       percentile,
-                      color: icon == RemixIcons.arrow_right_down_line
-                          ? contentTheme.danger
-                          : contentTheme.success,
+                      color: trendColor,
+                      fontWeight: 600,
                     ),
-                    MySpacing.width(8),
-                    Icon(
-                      icon,
-                      size: 16,
-                      color: icon == RemixIcons.arrow_right_down_line
-                          ? contentTheme.danger
-                          : contentTheme.success,
-                    ),
-                    MySpacing.width(8),
+                    MySpacing.width(4),
+                    Icon(icon, size: 14, color: trendColor),
+                    MySpacing.width(6),
                     Expanded(
-                      child: MyText.bodyMedium('from previews', maxLines: 1),
+                      child: MyText.labelSmall(
+                        'so với kỳ trước',
+                        muted: true,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ],
                 ),
@@ -236,116 +195,121 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        MyText.titleMedium('overview', fontWeight: 600),
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              MyText.titleMedium('Tổng quan doanh thu', fontWeight: 600),
+              Wrap(
+                spacing: 8.0,
+                runSpacing: 8.0,
+                children: TimeRange.values.map((range) {
+                  final isSelected = controller.selectedRange == range;
+                  final badgeColor = isSelected
+                      ? contentTheme.primary
+                      : contentTheme.secondary;
+                  return MyContainer(
+                    onTap: () => controller.onSelectTime(range),
+                    padding: MySpacing.xy(12, 6),
+                    borderRadiusAll: 100,
+                    color: badgeColor.withValues(
+                      alpha: isSelected ? 0.2 : 0.12,
+                    ),
+                    child: MyText.labelMedium(
+                      controller.labelFor(range),
+                      fontWeight: 600,
+                      color: badgeColor,
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+        MySpacing.height(14),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: controller.randomizeChartData,
+          child: SfCartesianChart(
+            primaryXAxis: CategoryAxis(),
+            tooltipBehavior: controller.chart,
+            legend: const Legend(isVisible: true, position: LegendPosition.top),
+            axes: <ChartAxis>[
+              NumericAxis(
+                numberFormat: NumberFormat.compact(),
+                majorGridLines: const MajorGridLines(width: 0),
+                opposedPosition: true,
+                name: 'yAxis1',
+                interval: 1500,
+                minimum: 0,
+                maximum: 7500,
+              ),
+            ],
+            series: [
+              ColumnSeries<ChartSampleData, String>(
+                animationDuration: 800,
+                width: 0.48,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(5),
+                  topRight: Radius.circular(5),
+                ),
+                color: contentTheme.primary,
+                dataSource: controller.chartData,
+                xValueMapper: (ChartSampleData data, _) => data.x,
+                yValueMapper: (ChartSampleData data, _) => data.y,
+                onPointTap: (_) => controller.randomizeChartData(),
+                name: 'Doanh thu (tỷ)',
+              ),
+              LineSeries<ChartSampleData, String>(
+                animationDuration: 1000,
+                color: contentTheme.info,
+                dataSource: controller.chartData,
+                xValueMapper: (ChartSampleData data, _) => data.x,
+                yValueMapper: (ChartSampleData data, _) => data.yValue,
+                yAxisName: 'yAxis1',
+                markerSettings: const MarkerSettings(isVisible: true),
+                onPointTap: (_) => controller.randomizeChartData(),
+                name: 'Số giao dịch',
+              ),
+            ],
+          ),
+        ),
+        Divider(color: contentTheme.cardBorder),
+        MySpacing.height(8),
         Row(
           children: [
-            // MyText.titleMedium('overview', fontWeight: 600),
-            // Expanded(child: MyText.titleMedium('overview', fontWeight: 600)),
-            Wrap(
-              spacing: 8.0,
-              children: TimeRange.values.map((range) {
-                return OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: controller.selectedRange == range
-                        ? contentTheme.primary.withValues(alpha: 0.2)
-                        : contentTheme.secondary.withValues(alpha: 0.2),
-                    side: BorderSide.none,
-                    foregroundColor: controller.selectedRange == range
-                        ? contentTheme.primary
-                        : contentTheme.secondary.withValues(alpha: 0.2),
-                    padding: MySpacing.all(2),
-                    textStyle: MyTextStyle.labelMedium(fontSize: 14),
-                  ),
-                  onPressed: () => controller.onSelectTime(range),
-                  child: MyText.bodyMedium(
-                    controller.labelFor(range),
-                    color: controller.selectedRange == range
-                        ? contentTheme.primary
-                        : contentTheme.secondary,
-                  ),
-                );
-              }).toList(),
-            ),
-          ],
-        ),
-        MySpacing.height(12),
-        SfCartesianChart(
-          primaryXAxis: CategoryAxis(),
-          tooltipBehavior: controller.chart,
-          axes: <ChartAxis>[
-            NumericAxis(
-              numberFormat: NumberFormat.compact(),
-              majorGridLines: const MajorGridLines(width: 0),
-              opposedPosition: true,
-              name: 'yAxis1',
-              interval: 1000,
-              minimum: 0,
-              maximum: 7000,
-            ),
-          ],
-          series: [
-            ColumnSeries<ChartSampleData, String>(
-              animationDuration: 2000,
-              width: 0.5,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(4),
-                topRight: Radius.circular(4),
-              ),
-              color: contentTheme.primary,
-              dataSource: controller.chartData,
-              xValueMapper: (ChartSampleData data, _) => data.x,
-              yValueMapper: (ChartSampleData data, _) => data.y,
-              name: 'Unit Sold',
-            ),
-            LineSeries<ChartSampleData, String>(
-              animationDuration: 4500,
-              animationDelay: 2000,
-              dataSource: controller.chartData,
-              xValueMapper: (ChartSampleData data, _) => data.x,
-              yValueMapper: (ChartSampleData data, _) => data.yValue,
-              yAxisName: 'yAxis1',
-              markerSettings: const MarkerSettings(isVisible: true),
-              name: 'Total Transaction',
-            ),
-          ],
-        ),
-        Divider(),
-        MyFlex(
-          runAlignment: WrapAlignment.spaceBetween,
-          wrapAlignment: WrapAlignment.spaceBetween,
-          wrapCrossAlignment: WrapCrossAlignment.start,
-          children: [
-            MyFlexItem(
-              sizes: 'lg-2 md-4 sm-4',
+            Expanded(
               child: _buildStatItem(
                 context,
-                label: 'Expenses',
-                color: Colors.blue,
-                amount: '\$ 8,524',
+                label: 'Chi phí vận hành',
+                color: contentTheme.info,
+                amount: '215 tr ₫',
                 percent: '1.2%',
-                percentColor: Colors.green,
+                percentColor: contentTheme.success,
               ),
             ),
-            MyFlexItem(
-              sizes: 'lg-2 md-4 sm-4',
+            Expanded(
               child: _buildStatItem(
                 context,
-                label: 'Maintenance',
-                color: Colors.grey.shade400,
-                amount: '\$ 8,524',
+                label: 'Bảo trì hệ thống',
+                color: contentTheme.secondary,
+                amount: '84 tr ₫',
                 percent: '2.0%',
-                percentColor: Colors.green,
+                percentColor: contentTheme.success,
               ),
             ),
-            MyFlexItem(
-              sizes: 'lg-2 md-4 sm-4',
+            Expanded(
               child: _buildStatItem(
                 context,
-                label: 'Profit',
-                color: Colors.red,
-                amount: '\$ 8,524',
-                percent: '0.4%',
-                percentColor: Colors.green,
+                label: 'Lợi nhuận ròng',
+                color: contentTheme.primary,
+                amount: '542 tr ₫',
+                percent: '4.8%',
+                percentColor: contentTheme.success,
               ),
             ),
           ],
@@ -369,29 +333,33 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.circle, size: 10, color: color),
+            Icon(Icons.circle, size: 9, color: color),
             MySpacing.width(6),
-            MyText.bodyMedium(label, muted: true),
+            Flexible(
+              child: MyText.bodySmall(
+                label,
+                muted: true,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
-        MySpacing.height(8),
-        RichText(
-          text: TextSpan(
-            children: [
-              TextSpan(
-                text: amount,
-                style: MyTextStyle.bodyLarge(fontWeight: 600),
-              ),
-              TextSpan(text: '  '),
-              WidgetSpan(
-                child: Icon(Icons.arrow_drop_up, color: percentColor, size: 18),
-              ),
-              TextSpan(
-                text: percent,
-                style: MyTextStyle.bodyMedium(color: percentColor),
-              ),
-            ],
-          ),
+        MySpacing.height(6),
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          children: [
+            MyText.bodyLarge(amount, fontWeight: 700),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.arrow_drop_up, color: percentColor, size: 18),
+                MyText.bodySmall(percent, color: percentColor, fontWeight: 600),
+              ],
+            ),
+          ],
         ),
       ],
     );
@@ -736,14 +704,15 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
 
   Widget revenueByLocation() {
     return MyCard(
-      shadow: MyShadow(elevation: 1),
+      shadow: MyShadow(elevation: 0.4),
+      borderRadiusAll: 12,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          MyText.titleMedium("Revenue by Location", fontWeight: 600),
+          MyText.titleMedium("Doanh thu theo khu vực", fontWeight: 600),
           MySpacing.height(12),
           SizedBox(
-            height: 237,
+            height: 240,
             child: SfMaps(
               layers: <MapLayer>[
                 MapShapeLayer(
@@ -767,6 +736,36 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
                   ),
                   selectedIndex: controller.selectedIndex,
                   strokeColor: Colors.white30,
+                  tooltipSettings: MapTooltipSettings(
+                    color: contentTheme.dark,
+                    strokeColor: contentTheme.cardBorder,
+                    strokeWidth: 1,
+                  ),
+                  shapeTooltipBuilder: (BuildContext context, int index) {
+                    final item = controller.vietnamRevenueData[index];
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          MyText.labelMedium(
+                            item.provinceName,
+                            color: contentTheme.onDark,
+                            fontWeight: 600,
+                          ),
+                          MySpacing.height(2),
+                          MyText.labelSmall(
+                            'Doanh thu: ${item.revenueValue.toStringAsFixed(1)} tỷ ₫',
+                            color: contentTheme.onDark.withValues(alpha: 0.85),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                   selectionSettings: MapSelectionSettings(
                     color: contentTheme.primary,
                     strokeWidth: 2,
@@ -781,8 +780,40 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
               ],
             ),
           ),
+          Divider(color: contentTheme.cardBorder),
+          MySpacing.height(8),
+          _buildLocationRow('TP. Hồ Chí Minh', '55.0 tỷ ₫', 0.85),
+          MySpacing.height(8),
+          _buildLocationRow('Bình Dương', '48.8 tỷ ₫', 0.72),
+          MySpacing.height(8),
+          _buildLocationRow('Hà Nội', '45.5 tỷ ₫', 0.65),
         ],
       ),
+    );
+  }
+
+  Widget _buildLocationRow(String name, String value, double ratio) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            MyText.bodySmall(name, fontWeight: 500),
+            MyText.bodySmall(value, fontWeight: 600),
+          ],
+        ),
+        MySpacing.height(4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: ratio,
+            minHeight: 5,
+            backgroundColor: contentTheme.primary.withValues(alpha: 0.12),
+            valueColor: AlwaysStoppedAnimation<Color>(contentTheme.primary),
+          ),
+        ),
+      ],
     );
   }
 

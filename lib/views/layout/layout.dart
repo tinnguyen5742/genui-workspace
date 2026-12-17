@@ -7,19 +7,24 @@ import 'package:flutter_core/helper/widgets/my_container.dart';
 import 'package:flutter_core/helper/widgets/my_responsive.dart';
 import 'package:flutter_core/helper/widgets/my_spacing.dart';
 import 'package:flutter_core/helper/widgets/my_text.dart';
-import 'package:flutter_core/images.dart';
 import 'package:flutter_core/genui/widgets/genui_chat_drawer.dart';
 import 'package:flutter_core/views/layout/left_bar.dart';
 import 'package:flutter_core/views/layout/top_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:flutter_core/widgets/custom_pop_menu.dart';
 import 'package:remixicon/remixicon.dart';
 
 class Layout extends StatefulWidget {
   final Widget? child;
+  final bool scrollContent;
+  final bool showGenUiLauncher;
 
-  const Layout({super.key, this.child});
+  const Layout({
+    super.key,
+    this.child,
+    this.scrollContent = true,
+    this.showGenUiLauncher = true,
+  });
 
   @override
   State<Layout> createState() => _LayoutState();
@@ -28,9 +33,9 @@ class Layout extends StatefulWidget {
 class _LayoutState extends State<Layout> {
   final LayoutController controller = LayoutController();
 
-  final topBarTheme = AdminTheme.theme.topBarTheme;
+  TopBarTheme get topBarTheme => AdminTheme.theme.topBarTheme;
 
-  final contentTheme = AdminTheme.theme.contentTheme;
+  ContentTheme get contentTheme => AdminTheme.theme.contentTheme;
 
   Function? languageHideFn;
 
@@ -55,68 +60,19 @@ class _LayoutState extends State<Layout> {
   Widget mobileScreen() {
     return Scaffold(
       key: controller.scaffoldKey,
-      appBar: AppBar(
-        elevation: 0,
-        actions: [
-          InkWell(
-            onTap: () {
-              ThemeCustomizer.setTheme(
-                ThemeCustomizer.instance.theme == ThemeMode.dark
-                    ? ThemeMode.light
-                    : ThemeMode.dark,
-              );
-            },
-            child: Icon(
-              ThemeCustomizer.instance.theme == ThemeMode.dark
-                  ? RemixIcons.sun_line
-                  : RemixIcons.moon_line,
-              size: 18,
-              color: topBarTheme.onBackground,
-            ),
-          ),
-          MySpacing.width(8),
-          CustomPopupMenu(
-            backdrop: true,
-            onChange: (_) {},
-            offsetX: -240,
-            menu: Padding(
-              padding: MySpacing.xy(8, 8),
-              child: Center(
-                child: Icon(RemixIcons.notification_3_line, size: 18),
-              ),
-            ),
-            menuBuilder: (_) => _buildNotificationIcon(),
-          ),
-          MySpacing.width(8),
-          CustomPopupMenu(
-            backdrop: true,
-            onChange: (_) {},
-            offsetX: -90,
-            offsetY: 4,
-            menu: Padding(
-              padding: MySpacing.xy(8, 8),
-              child: MyContainer.rounded(
-                paddingAll: 0,
-                child: Image.asset(
-                  Images.users[0],
-                  height: 28,
-                  width: 28,
-                  fit: BoxFit.cover,
-                ),
-              ),
-            ),
-            menuBuilder: (_) => buildAccountMenu(),
-          ),
-          MySpacing.width(20),
-        ],
-      ),
-      endDrawer: const GenUiChatDrawer(),
-      floatingActionButton: _buildGenUiFab(),
+      endDrawer: widget.showGenUiLauncher ? const GenUiChatDrawer() : null,
+      // floatingActionButton: widget.showGenUiLauncher ? _buildGenUiFab() : null,
       drawer: LeftBar(),
-      body: SingleChildScrollView(
-        padding: MySpacing.all(20),
-        key: controller.scrollKey,
-        child: widget.child,
+      body: SafeArea(
+        child: Column(
+          children: [
+            TopBar(
+              onMenuTap: () =>
+                  controller.scaffoldKey.currentState?.openDrawer(),
+            ),
+            Expanded(child: _buildContent()),
+          ],
+        ),
       ),
     );
   }
@@ -124,8 +80,8 @@ class _LayoutState extends State<Layout> {
   Widget largeScreen() {
     return Scaffold(
       key: controller.scaffoldKey,
-      endDrawer: const GenUiChatDrawer(),
-      floatingActionButton: _buildGenUiFab(),
+      endDrawer: widget.showGenUiLauncher ? const GenUiChatDrawer() : null,
+      // floatingActionButton: widget.showGenUiLauncher ? _buildGenUiFab() : null,
       body: Row(
         children: [
           LeftBar(isCondensed: ThemeCustomizer.instance.leftBarCondensed),
@@ -134,19 +90,24 @@ class _LayoutState extends State<Layout> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TopBar(),
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: MySpacing.xy(20, 20),
-                    controller: controller.scrollController,
-                    key: controller.scrollKey,
-                    child: widget.child,
-                  ),
-                ),
+                Expanded(child: _buildContent()),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildContent() {
+    final child = widget.child ?? const SizedBox.shrink();
+    if (!widget.scrollContent) return SizedBox.expand(child: child);
+
+    return SingleChildScrollView(
+      padding: MySpacing.all(20),
+      controller: controller.scrollController,
+      key: controller.scrollKey,
+      child: child,
     );
   }
 
@@ -400,19 +361,19 @@ class _LayoutState extends State<Layout> {
     );
   }
 
-  Widget _buildGenUiFab() {
-    return FloatingActionButton.extended(
-      heroTag: 'genui_chat_fab',
-      onPressed: () {
-        controller.scaffoldKey.currentState?.openEndDrawer();
-      },
-      backgroundColor: contentTheme.primary,
-      foregroundColor: contentTheme.onPrimary,
-      icon: const Icon(RemixIcons.robot_2_line, size: 20),
-      label: const Text(
-        'AI Chat',
-        style: TextStyle(fontWeight: FontWeight.w600),
-      ),
-    );
-  }
+  // Widget _buildGenUiFab() {
+  //   return FloatingActionButton.extended(
+  //     heroTag: 'genui_chat_fab',
+  //     onPressed: () {
+  //       controller.scaffoldKey.currentState?.openEndDrawer();
+  //     },
+  //     backgroundColor: contentTheme.primary,
+  //     foregroundColor: contentTheme.onPrimary,
+  //     icon: const Icon(RemixIcons.robot_2_line, size: 20),
+  //     label: const Text(
+  //       'AI Chat',
+  //       style: TextStyle(fontWeight: FontWeight.w600),
+  //     ),
+  //   );
+  // }
 }
