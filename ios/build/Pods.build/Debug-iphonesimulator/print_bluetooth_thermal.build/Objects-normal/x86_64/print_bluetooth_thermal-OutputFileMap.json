@@ -1,0 +1,19 @@
+{
+  "" : {
+    "diagnostics" : "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/Objects-normal/x86_64/print_bluetooth_thermal-primary.dia",
+    "emit-module-dependencies" : "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/Objects-normal/x86_64/print_bluetooth_thermal-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/Objects-normal/x86_64/print_bluetooth_thermal-primary-emit-module.dia",
+    "pch" : "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/Objects-normal/x86_64/print_bluetooth_thermal-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/Objects-normal/x86_64/print_bluetooth_thermal-primary.swiftdeps"
+  },
+  "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/packages/print_bluetooth_thermal/ios/Classes/SwiftPrintBluetoothThermalPlugin.swift" : {
+    "const-values" : "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/Objects-normal/x86_64/SwiftPrintBluetoothThermalPlugin.swiftconstvalues",
+    "dependencies" : "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/Objects-normal/x86_64/SwiftPrintBluetoothThermalPlugin.d",
+    "diagnostics" : "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/Objects-normal/x86_64/SwiftPrintBluetoothThermalPlugin.dia",
+    "index-unit-output-path" : "/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/Objects-normal/x86_64/SwiftPrintBluetoothThermalPlugin.o",
+    "llvm-bc" : "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/Objects-normal/x86_64/SwiftPrintBluetoothThermalPlugin.bc",
+    "object" : "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/Objects-normal/x86_64/SwiftPrintBluetoothThermalPlugin.o",
+    "swift-dependencies" : "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/Objects-normal/x86_64/SwiftPrintBluetoothThermalPlugin.swiftdeps",
+    "swiftmodule" : "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/Objects-normal/x86_64/SwiftPrintBluetoothThermalPlugin~partial.swiftmodule"
+  }
+}

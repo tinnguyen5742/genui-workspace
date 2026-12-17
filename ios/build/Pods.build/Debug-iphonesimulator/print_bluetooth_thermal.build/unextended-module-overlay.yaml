@@ -1,0 +1,23 @@
+{
+  "version": 0,
+  "use-external-names": false,
+  "case-sensitive": false,
+  "roots": [{
+    "type": "directory",
+    "name": "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Debug-iphonesimulator/print_bluetooth_thermal/print_bluetooth_thermal.framework/Modules",
+    "contents": [{
+      "type": "file",
+      "name": "module.modulemap",
+      "external-contents": "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/unextended-module.modulemap",
+    }]
+    },
+    {
+    "type": "directory",
+    "name": "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Debug-iphonesimulator/print_bluetooth_thermal/print_bluetooth_thermal.framework/Headers",
+    "contents": [{
+      "type": "file",
+      "name": "print_bluetooth_thermal-Swift.h",
+      "external-contents": "/Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/Pods.build/Debug-iphonesimulator/print_bluetooth_thermal.build/unextended-interface-header.h",
+    }]
+  }]
+}

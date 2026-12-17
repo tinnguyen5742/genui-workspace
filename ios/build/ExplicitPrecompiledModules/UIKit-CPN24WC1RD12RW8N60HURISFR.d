@@ -1,0 +1,26 @@
+moduledependenciestarget: \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/SDKSettings.json \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/Foundation-9EQ4UB12ZTTFHPSJG6CWMO1W.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/usr/include/DarwinFoundation1.modulemap \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/CoreFoundation.framework/Modules/module.modulemap \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/Foundation.framework/Modules/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/UIUtilities-2BR23EB9GDTRZWNY3N54U0AW6.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/SubFrameworks/UIUtilities.framework/Modules/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/CoreGraphics-9V2IVRDJ2UMATGGEV37I2V2WY.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/CoreGraphics.framework/Modules/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/CoreText-7B6O90D850D2CIVGJI59PKVL7.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/CoreText.framework/Modules/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/CoreImage-5GKENBEX8J3M36RCYPY2P85VG.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/CoreImage.framework/Modules/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/QuartzCore-B08B8Q4QSOBL28V1SNU79NVJA.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/QuartzCore.framework/Modules/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/CoreLocation-416K5RJB0OE1C22Z4MNTFTSDA.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/CoreLocation.framework/Modules/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/CoreMotion-CPS3P1F8EDGTVS3SAV2QD8UUK.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/CoreMotion.framework/Modules/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/Symbols-13GS6ECPWBGONBHSIAFHK8G7D.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/Symbols.framework/Modules/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/FileProvider-CADDL9LYADGM0RKIJR6V2M9BZ.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/FileProvider.framework/Modules/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/UserNotifications-5XFD9YKFW731H4IJ00Y6C9L53.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/UserNotifications.framework/Modules/module.modulemap

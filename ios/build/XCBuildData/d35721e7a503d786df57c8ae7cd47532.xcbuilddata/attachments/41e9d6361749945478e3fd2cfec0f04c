@@ -1,0 +1,4 @@
+
+module print_bluetooth_thermal.__Swift {
+  exclude header "print_bluetooth_thermal-Swift.h"
+}

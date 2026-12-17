@@ -1,0 +1,19 @@
+moduledependenciestarget: \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/SDKSettings.json \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/_DarwinFoundation1-E2NOTYJH1GQEEPCJDCGRMJORU.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/usr/include/DarwinFoundation1.modulemap \
+  /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/clang/21/include/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/_Builtin_stdbool-519GSTBGB7HW84G31GY4ZISGK.pcm \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/_Builtin_stdint-2A4X5DDFYAQ7NXPUXWT7BNM8D.pcm \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/CoreGraphics-3SHCHJQCFWBPS2BOE9Z93LU7T.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/usr/include/ObjectiveC.modulemap \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/CoreGraphics.framework/Modules/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/Foundation-56P3QHMT9XKQZ3QHYF9C2FGDE.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/Foundation.framework/Modules/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/CoreVideo-73EA3J7PCVX7YSVGGPI19I40V.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/IOSurface.framework/Modules/module.modulemap \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/OpenGLES.framework/Modules/module.modulemap \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/Metal.framework/Modules/module.modulemap \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/CoreVideo.framework/Modules/module.modulemap \
+  /Users/tinn/Documents/Patsoft/tan-phong-mobile-app/frontend/ios/build/ExplicitPrecompiledModules/ImageIO-A4LJ3OX1FSZT7UXBI2UUMNEJP.pcm \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/System/Library/Frameworks/ImageIO.framework/Modules/module.modulemap
