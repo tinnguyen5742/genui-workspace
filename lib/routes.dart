@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_core/views/ui/ai_config_screen.dart';
 import 'package:flutter_core/views/ui/customers_screen.dart';
 import 'package:flutter_core/views/ui/dashboard_screen.dart';
+import 'package:flutter_core/views/ui/zalo_screen.dart';
 import 'package:get/get.dart';
 import 'package:flutter_core/helper/services/auth_services.dart';
 import 'package:flutter_core/views/ui/auth/lock_screen.dart';
@@ -77,6 +78,7 @@ List<GetPage> getPageRoute() {
     GetPage(name: '/dashboard', page: () => DashboardScreen()),
     GetPage(name: '/customers', page: () => const CustomersScreen()),
     GetPage(name: '/settings', page: () => const AiConfigScreen()),
+    GetPage(name: '/zalo', page: () => const ZaloScreen()),
     GetPage(
       name: '/utilities/starter',
       page: () => StarterPageScreen(),
