@@ -10,8 +10,6 @@ import 'package:flutter_core/controller/ui/dashboard_controller.dart';
 import 'package:flutter_core/helper/theme/app_notifier.dart';
 import 'package:flutter_core/helper/utils/my_shadow.dart';
 import 'package:flutter_core/helper/utils/ui_mixins.dart';
-import 'package:flutter_core/helper/widgets/my_breadcrumb.dart';
-import 'package:flutter_core/helper/widgets/my_breadcrumb_item.dart';
 import 'package:flutter_core/helper/widgets/my_card.dart';
 import 'package:flutter_core/helper/widgets/my_container.dart';
 import 'package:flutter_core/helper/widgets/my_flex.dart';
@@ -32,6 +30,7 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
+  static const bool _showLocationMap = false;
   late DashboardController controller;
 
   @override
@@ -40,12 +39,27 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
     super.initState();
   }
 
+  String _formatMoney(double value) {
+    if (value >= 1000000000) {
+      return '${(value / 1000000000).toStringAsFixed(2)} tỷ ₫';
+    }
+    if (value >= 1000000) {
+      return '${(value / 1000000).toStringAsFixed(1)} tr ₫';
+    }
+    final fmt = NumberFormat('#,##0', 'en_US');
+    return '${fmt.format(value.round())} ₫';
+  }
+
   @override
   Widget build(BuildContext context) {
     context.watch<AppNotifier>();
     return GetBuilder(
       init: controller,
       builder: (controller) {
+        final confirmedRatio = controller.totalOrders == 0
+            ? 0.0
+            : (controller.confirmedOrdersCount / controller.totalOrders) * 100;
+
         return Layout(
           child: Column(
             children: [
@@ -57,60 +71,124 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
                     fontSize: 18,
                     fontWeight: 600,
                   ),
+                  OutlinedButton.icon(
+                    onPressed: controller.isLoadingOdoo
+                        ? null
+                        : controller.loadOdooDashboard,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: contentTheme.onBackground,
+                      side: BorderSide(color: contentTheme.cardBorder),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(RemixIcons.refresh_line, size: 16),
+                    label: Text(
+                      controller.isLoadingOdoo ? 'Đang tải...' : 'Làm mới',
+                    ),
+                  ),
                 ],
               ),
+              if (controller.odooError != null) ...[
+                MySpacing.height(12),
+                MyContainer.bordered(
+                  width: double.infinity,
+                  paddingAll: 14,
+                  borderRadiusAll: 10,
+                  borderColor: contentTheme.danger.withValues(alpha: 0.4),
+                  color: contentTheme.danger.withValues(alpha: 0.06),
+                  child: Row(
+                    children: [
+                      Icon(
+                        RemixIcons.error_warning_line,
+                        color: contentTheme.danger,
+                        size: 18,
+                      ),
+                      MySpacing.width(10),
+                      Expanded(
+                        child: MyText.bodySmall(
+                          controller.odooError!,
+                          color: contentTheme.danger,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => Get.toNamed('/settings'),
+                        child: const Text('Cấu hình'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               MySpacing.height(flexSpacing),
               MyFlex(
                 children: [
                   MyFlexItem(
                     sizes: 'lg-3 md-6',
                     child: stats(
-                      72,
-                      'Người dùng hoạt động',
-                      '2,240',
-                      '+12.4%',
+                      controller.customerCount > 0 ? 100 : 0,
+                      'Khách hàng (res.partner)',
+                      NumberFormat(
+                        '#,##0',
+                        'en_US',
+                      ).format(controller.customerCount),
+                      'Odoo',
                       RemixIcons.arrow_right_up_line,
+                      subtitleNote: 'từ hệ thống Odoo',
                     ),
                   ),
                   MyFlexItem(
                     sizes: 'lg-3 md-6',
                     child: stats(
-                      64,
-                      'Lượt tương tác AI',
-                      '1,480',
-                      '+8.7%',
+                      controller.productCount > 0 ? 100 : 0,
+                      'Sản phẩm (product.template)',
+                      NumberFormat(
+                        '#,##0',
+                        'en_US',
+                      ).format(controller.productCount),
+                      'Odoo',
                       RemixIcons.arrow_right_up_line,
+                      subtitleNote: 'đang kinh doanh',
                     ),
                   ),
                   MyFlexItem(
                     sizes: 'lg-3 md-6',
                     child: stats(
-                      58,
-                      'Đơn hàng mới',
-                      '386',
-                      '+5.2%',
+                      confirmedRatio,
+                      'Đơn hàng (sale.order)',
+                      NumberFormat(
+                        '#,##0',
+                        'en_US',
+                      ).format(controller.totalOrders),
+                      '${controller.confirmedOrdersCount} chốt',
                       RemixIcons.arrow_right_up_line,
+                      subtitleNote: 'đã xác nhận sale',
                     ),
                   ),
                   MyFlexItem(
                     sizes: 'lg-3 md-6',
                     child: stats(
-                      24,
-                      'Tỷ lệ rời trang',
-                      '24.03%',
-                      '-2.1%',
-                      RemixIcons.arrow_right_down_line,
+                      confirmedRatio,
+                      'Tổng doanh thu đơn',
+                      _formatMoney(controller.totalRevenue),
+                      _formatMoney(controller.confirmedRevenue),
+                      RemixIcons.arrow_right_up_line,
+                      subtitleNote: 'đã chốt sale',
                     ),
                   ),
                   MyFlexItem(
-                    sizes: 'lg-8',
+                    sizes: _showLocationMap ? 'lg-8' : 'lg-12',
                     child: MyCard(
                       shadow: MyShadow(elevation: 0.4),
                       borderRadiusAll: 12,
                       child: overview(),
                     ),
                   ),
-                  MyFlexItem(sizes: 'lg-4', child: revenueByLocation()),
+                  if (_showLocationMap)
+                    MyFlexItem(sizes: 'lg-4', child: revenueByLocation()),
                 ],
               ),
             ],
@@ -125,8 +203,9 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
     String title,
     String subTitle,
     String percentile,
-    IconData icon,
-  ) {
+    IconData icon, {
+    String subtitleNote = 'so với kỳ trước',
+  }) {
     final isDown = icon == RemixIcons.arrow_right_down_line;
     final trendColor = isDown ? contentTheme.danger : contentTheme.success;
 
@@ -175,7 +254,7 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
                     MySpacing.width(6),
                     Expanded(
                       child: MyText.labelSmall(
-                        'so với kỳ trước',
+                        subtitleNote,
                         muted: true,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -204,29 +283,29 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
             runSpacing: 10,
             children: [
               MyText.titleMedium('Tổng quan doanh thu', fontWeight: 600),
-              Wrap(
-                spacing: 8.0,
-                runSpacing: 8.0,
-                children: TimeRange.values.map((range) {
-                  final isSelected = controller.selectedRange == range;
-                  final badgeColor = isSelected
-                      ? contentTheme.primary
-                      : contentTheme.secondary;
-                  return MyContainer(
-                    onTap: () => controller.onSelectTime(range),
-                    padding: MySpacing.xy(12, 6),
-                    borderRadiusAll: 100,
-                    color: badgeColor.withValues(
-                      alpha: isSelected ? 0.2 : 0.12,
-                    ),
-                    child: MyText.labelMedium(
-                      controller.labelFor(range),
-                      fontWeight: 600,
-                      color: badgeColor,
-                    ),
-                  );
-                }).toList(),
-              ),
+              // Wrap(
+              //   spacing: 8.0,
+              //   runSpacing: 8.0,
+              //   children: TimeRange.values.map((range) {
+              //     final isSelected = controller.selectedRange == range;
+              //     final badgeColor = isSelected
+              //         ? contentTheme.primary
+              //         : contentTheme.secondary;
+              //     return MyContainer(
+              //       onTap: () => controller.onSelectTime(range),
+              //       padding: MySpacing.xy(12, 6),
+              //       borderRadiusAll: 100,
+              //       color: badgeColor.withValues(
+              //         alpha: isSelected ? 0.2 : 0.12,
+              //       ),
+              //       child: MyText.labelMedium(
+              //         controller.labelFor(range),
+              //         fontWeight: 600,
+              //         color: badgeColor,
+              //       ),
+              //     );
+              //   }).toList(),
+              // ),
             ],
           ),
         ),
@@ -244,9 +323,7 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
                 majorGridLines: const MajorGridLines(width: 0),
                 opposedPosition: true,
                 name: 'yAxis1',
-                interval: 1500,
                 minimum: 0,
-                maximum: 7500,
               ),
             ],
             series: [
@@ -262,7 +339,7 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
                 xValueMapper: (ChartSampleData data, _) => data.x,
                 yValueMapper: (ChartSampleData data, _) => data.y,
                 onPointTap: (_) => controller.randomizeChartData(),
-                name: 'Doanh thu (tỷ)',
+                name: 'Doanh thu (tr ₫)',
               ),
               LineSeries<ChartSampleData, String>(
                 animationDuration: 1000,
@@ -273,7 +350,7 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
                 yAxisName: 'yAxis1',
                 markerSettings: const MarkerSettings(isVisible: true),
                 onPointTap: (_) => controller.randomizeChartData(),
-                name: 'Số giao dịch',
+                name: 'Số đơn hàng',
               ),
             ],
           ),
@@ -285,31 +362,32 @@ class _DashboardScreenState extends State<DashboardScreen> with UIMixin {
             Expanded(
               child: _buildStatItem(
                 context,
-                label: 'Chi phí vận hành',
+                label: 'Đơn đã chốt (sale)',
+                color: contentTheme.success,
+                amount: _formatMoney(controller.confirmedRevenue),
+                percent: '${controller.confirmedOrdersCount} đơn',
+                percentColor: contentTheme.success,
+              ),
+            ),
+            Expanded(
+              child: _buildStatItem(
+                context,
+                label: 'Báo giá / Chờ xử lý',
                 color: contentTheme.info,
-                amount: '215 tr ₫',
-                percent: '1.2%',
-                percentColor: contentTheme.success,
+                amount: _formatMoney(controller.pendingRevenue),
+                percent:
+                    '${controller.totalOrders - controller.confirmedOrdersCount} đơn',
+                percentColor: contentTheme.info,
               ),
             ),
             Expanded(
               child: _buildStatItem(
                 context,
-                label: 'Bảo trì hệ thống',
-                color: contentTheme.secondary,
-                amount: '84 tr ₫',
-                percent: '2.0%',
-                percentColor: contentTheme.success,
-              ),
-            ),
-            Expanded(
-              child: _buildStatItem(
-                context,
-                label: 'Lợi nhuận ròng',
+                label: 'Tổng giá trị đơn',
                 color: contentTheme.primary,
-                amount: '542 tr ₫',
-                percent: '4.8%',
-                percentColor: contentTheme.success,
+                amount: _formatMoney(controller.totalRevenue),
+                percent: '${controller.totalOrders} đơn',
+                percentColor: contentTheme.primary,
               ),
             ),
           ],

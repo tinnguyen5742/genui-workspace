@@ -5,6 +5,10 @@
   "outputDirectory": "build/web",
   "rewrites": [
     {
+      "source": "/odoo-api/:path*",
+      "destination": "http://42.1.111.50:8066/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

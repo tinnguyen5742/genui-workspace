@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter_core/helper/services/odoo_rpc_service.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
 import 'package:syncfusion_flutter_maps/maps.dart';
 import 'package:flutter_core/controller/my_controller.dart';
@@ -24,9 +25,100 @@ class DashboardController extends MyController with UIMixin {
   final Random _random = Random();
   late List<VietnamRevenueDetails> vietnamRevenueData;
 
+  bool isLoadingOdoo = true;
+  String? odooError;
+  int customerCount = 0;
+  int productCount = 0;
+  List<OdooSaleOrder> allOrders = [];
+
+  int get totalOrders => allOrders.length;
+
+  int get confirmedOrdersCount =>
+      allOrders.where((o) => o.state == 'sale' || o.state == 'done').length;
+
+  double get totalRevenue =>
+      allOrders.fold(0.0, (sum, o) => sum + o.amountTotal);
+
+  double get confirmedRevenue => allOrders
+      .where((o) => o.state == 'sale' || o.state == 'done')
+      .fold(0.0, (sum, o) => sum + o.amountTotal);
+
+  double get pendingRevenue => allOrders
+      .where(
+        (o) =>
+            o.state == 'draft' ||
+            o.state == 'sent' ||
+            o.state == 'to_book' ||
+            o.state == 'booked',
+      )
+      .fold(0.0, (sum, o) => sum + o.amountTotal);
+
+  Future<void> loadOdooDashboard() async {
+    isLoadingOdoo = true;
+    odooError = null;
+    update();
+
+    try {
+      final summary = await OdooRpcService.instance.fetchDashboardSummary();
+      customerCount = summary.customerCount;
+      productCount = summary.productCount;
+      allOrders = summary.orders;
+      _rebuildChartFromOrders();
+      isLoadingOdoo = false;
+      update();
+    } catch (e) {
+      odooError = e.toString().replaceFirst('Exception: ', '');
+      isLoadingOdoo = false;
+      update();
+    }
+  }
+
+  void _rebuildChartFromOrders() {
+    final now = DateTime.now();
+    final filtered = allOrders.where((order) {
+      final dt = DateTime.tryParse(order.dateOrder.replaceFirst(' ', 'T'));
+      if (dt == null) return selectedRange == TimeRange.all;
+      switch (selectedRange) {
+        case TimeRange.all:
+          return true;
+        case TimeRange.oneMonth:
+          return now.difference(dt).inDays <= 31;
+        case TimeRange.sixMonths:
+          return now.difference(dt).inDays <= 186;
+        case TimeRange.oneYear:
+          return now.difference(dt).inDays <= 366;
+      }
+    }).toList();
+
+    final monthlyRevenueMillions = List<double>.filled(12, 0);
+    final monthlyOrderCount = List<int>.filled(12, 0);
+
+    for (final order in filtered) {
+      final dt = DateTime.tryParse(order.dateOrder.replaceFirst(' ', 'T'));
+      if (dt != null && dt.month >= 1 && dt.month <= 12) {
+        final idx = dt.month - 1;
+        monthlyRevenueMillions[idx] += order.amountTotal / 1000000.0;
+        monthlyOrderCount[idx] += 1;
+      }
+    }
+
+    chartData = List.generate(12, (idx) {
+      return ChartSampleData(
+        x: 'T${idx + 1}',
+        y: monthlyRevenueMillions[idx].round(),
+        yValue: monthlyOrderCount[idx],
+      );
+    });
+  }
+
   void onSelectTime(TimeRange value) {
     selectedRange = value;
-    randomizeChartData();
+    if (allOrders.isNotEmpty) {
+      _rebuildChartFromOrders();
+      update();
+    } else {
+      randomizeChartData();
+    }
   }
 
   void randomizeChartData() {
@@ -235,7 +327,7 @@ class DashboardController extends MyController with UIMixin {
       ),
     ];
 
-    // 3. Cấu hình MapShapeSource
+    // Cấu hình MapShapeSource (tạm ẩn trên UI, giữ nguyên logic)
     selectionMapSource = MapShapeSource.asset(
       'assets/data/vn_geo.json',
       shapeDataField: 'name', // Khớp với trường 'name' trong GeoJSON
@@ -257,6 +349,7 @@ class DashboardController extends MyController with UIMixin {
     );
 
     super.onInit();
+    loadOdooDashboard();
   }
 }
 

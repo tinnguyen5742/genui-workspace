@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_core/helper/services/odoo_rpc_service.dart';
 import 'package:flutter_core/helper/theme/app_notifier.dart';
 import 'package:flutter_core/helper/utils/my_shadow.dart';
 import 'package:flutter_core/helper/utils/ui_mixins.dart';
@@ -9,9 +10,10 @@ import 'package:flutter_core/helper/widgets/my_flex_item.dart';
 import 'package:flutter_core/helper/widgets/my_spacing.dart';
 import 'package:flutter_core/helper/widgets/my_text.dart';
 import 'package:flutter_core/helper/widgets/responsive.dart';
-import 'package:flutter_core/images.dart';
 import 'package:flutter_core/views/layout/layout.dart';
 import 'package:flutter_core/widgets/app_input.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:remixicon/remixicon.dart';
 
@@ -24,154 +26,73 @@ class CustomersScreen extends StatefulWidget {
 
 class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
   String _query = '';
-  _Customer? _selectedCustomer;
+  bool _isLoading = true;
+  String? _error;
+  List<OdooPartner> _partners = [];
 
-  late final List<_Customer> _customers = [
-    _Customer(
-      id: 'KH-1001',
-      name: 'Nguyễn Minh Triết',
-      avatar: Images.users[0],
-      phone: '0903 456 789',
-      email: 'triet.nguyen@minhtrietfarm.vn',
-      address: '128 Nguyễn Văn Cừ, Ninh Kiều, Cần Thơ',
-      tier: 'VIP Kim Cương',
-      totalSpent: '148,500,000 ₫',
-      orders: const [
-        _CustomerOrder(
-          orderId: 'DH-24091',
-          product: 'Cá giống Tra thương phẩm (5,000 con)',
-          date: '15/12/2026',
-          amount: '45,000,000 ₫',
-          status: _OrderStatus.completed,
-        ),
-        _CustomerOrder(
-          orderId: 'DH-24078',
-          product: 'Thức ăn thủy sản cao đạm (40 bao)',
-          date: '08/12/2026',
-          amount: '62,400,000 ₫',
-          status: _OrderStatus.shipping,
-        ),
-        _CustomerOrder(
-          orderId: 'DH-24052',
-          product: 'Men vi sinh xử lý nước ao nuôi',
-          date: '29/11/2026',
-          amount: '41,100,000 ₫',
-          status: _OrderStatus.completed,
-        ),
-      ],
-    ),
-    _Customer(
-      id: 'KH-1002',
-      name: 'Trần Thảo Vy',
-      avatar: Images.users[2],
-      phone: '0918 234 512',
-      email: 'vy.tran@mekongfoods.vn',
-      address: '45 Lê Lợi, Quận 1, TP. Hồ Chí Minh',
-      tier: 'Khách hàng Vàng',
-      totalSpent: '96,200,000 ₫',
-      orders: const [
-        _CustomerOrder(
-          orderId: 'DH-24095',
-          product: 'Cá điêu hồng giống loại 1 (3,000 con)',
-          date: '16/12/2026',
-          amount: '38,200,000 ₫',
-          status: _OrderStatus.pending,
-        ),
-        _CustomerOrder(
-          orderId: 'DH-24064',
-          product: 'Gói tư vấn vận hành trại giống AI',
-          date: '02/12/2026',
-          amount: '58,000,000 ₫',
-          status: _OrderStatus.completed,
-        ),
-      ],
-    ),
-    _Customer(
-      id: 'KH-1003',
-      name: 'Lê Hoàng Nam',
-      avatar: Images.users[3],
-      phone: '0987 612 340',
-      email: 'nam.le@dongthapaqua.vn',
-      address: '210 Hùng Vương, Cao Lãnh, Đồng Tháp',
-      tier: 'Khách hàng Bạc',
-      totalSpent: '54,800,000 ₫',
-      orders: const [
-        _CustomerOrder(
-          orderId: 'DH-24088',
-          product: 'Hệ thống cảm biến đo pH & Oxy hòa tan',
-          date: '12/12/2026',
-          amount: '34,800,000 ₫',
-          status: _OrderStatus.shipping,
-        ),
-        _CustomerOrder(
-          orderId: 'DH-24041',
-          product: 'Cá lóc giống (2,000 con)',
-          date: '21/11/2026',
-          amount: '20,000,000 ₫',
-          status: _OrderStatus.completed,
-        ),
-      ],
-    ),
-    _Customer(
-      id: 'KH-1004',
-      name: 'Phạm Ngọc Hân',
-      avatar: Images.users[4],
-      phone: '0932 198 765',
-      email: 'han.pham@angiangseafood.vn',
-      address: '19 Trần Hưng Đạo, Long Xuyên, An Giang',
-      tier: 'Khách hàng Vàng',
-      totalSpent: '112,000,000 ₫',
-      orders: const [
-        _CustomerOrder(
-          orderId: 'DH-24090',
-          product: 'Cá rô phi đơn tính (6,000 con)',
-          date: '14/12/2026',
-          amount: '52,000,000 ₫',
-          status: _OrderStatus.completed,
-        ),
-        _CustomerOrder(
-          orderId: 'DH-24070',
-          product: 'Khoáng tạt tăng sức đề kháng (25 thùng)',
-          date: '05/12/2026',
-          amount: '35,000,000 ₫',
-          status: _OrderStatus.completed,
-        ),
-        _CustomerOrder(
-          orderId: 'DH-24033',
-          product: 'Bộ test nhanh chất lượng nước',
-          date: '18/11/2026',
-          amount: '25,000,000 ₫',
-          status: _OrderStatus.cancelled,
-        ),
-      ],
-    ),
-    _Customer(
-      id: 'KH-1005',
-      name: 'Võ Quốc Bảo',
-      avatar: Images.users[7],
-      phone: '0971 555 820',
-      email: 'bao.vo@vinhlongfish.vn',
-      address: '72 Phạm Thái Bường, TP. Vĩnh Long',
-      tier: 'Khách hàng Mới',
-      totalSpent: '29,500,000 ₫',
-      orders: const [
-        _CustomerOrder(
-          orderId: 'DH-24081',
-          product: 'Cá thác lác cườm giống (1,500 con)',
-          date: '10/12/2026',
-          amount: '29,500,000 ₫',
-          status: _OrderStatus.completed,
-        ),
-      ],
-    ),
-  ];
+  OdooPartner? _selectedPartner;
+  bool _isLoadingOrders = false;
+  String? _ordersError;
+  List<OdooSaleOrder> _orders = [];
 
-  List<_Customer> get _filteredCustomers {
-    if (_query.isEmpty) return _customers;
-    return _customers.where((c) {
-      return c.name.toLowerCase().contains(_query) ||
-          c.id.toLowerCase().contains(_query) ||
-          c.phone.toLowerCase().contains(_query);
+  @override
+  void initState() {
+    super.initState();
+    _loadPartners();
+  }
+
+  Future<void> _loadPartners() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final list = await OdooRpcService.instance.fetchPartners(limit: 50);
+      if (!mounted) return;
+      setState(() {
+        _partners = list;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString().replaceFirst('Exception: ', '');
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _openPartnerDetail(OdooPartner partner) async {
+    setState(() {
+      _selectedPartner = partner;
+      _isLoadingOrders = true;
+      _ordersError = null;
+      _orders = [];
+    });
+
+    try {
+      final list = await OdooRpcService.instance.fetchPartnerOrders(partner.id);
+      if (!mounted) return;
+      setState(() {
+        _orders = list;
+        _isLoadingOrders = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _ordersError = e.toString().replaceFirst('Exception: ', '');
+        _isLoadingOrders = false;
+      });
+    }
+  }
+
+  List<OdooPartner> get _filteredPartners {
+    if (_query.isEmpty) return _partners;
+    return _partners.where((p) {
+      return p.name.toLowerCase().contains(_query) ||
+          p.code.toLowerCase().contains(_query) ||
+          p.phone.toLowerCase().contains(_query) ||
+          p.email.toLowerCase().contains(_query);
     }).toList();
   }
 
@@ -180,19 +101,44 @@ class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
     context.watch<AppNotifier>();
 
     return Layout(
-      child: _selectedCustomer == null
+      child: _selectedPartner == null
           ? _buildCustomersView()
-          : _buildCustomerDetailView(_selectedCustomer!),
+          : _buildCustomerDetailView(_selectedPartner!),
     );
   }
 
   Widget _buildCustomersView() {
-    final items = _filteredCustomers;
+    final items = _filteredPartners;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        MyText.titleMedium('Khách hàng', fontSize: 18, fontWeight: 600),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            MyText.titleMedium('Khách hàng', fontSize: 18, fontWeight: 600),
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _isLoading ? null : _loadPartners,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: contentTheme.onBackground,
+                    side: BorderSide(color: contentTheme.cardBorder),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(RemixIcons.refresh_line, size: 16),
+                  label: const Text('Làm mới'),
+                ),
+              ],
+            ),
+          ],
+        ),
         MySpacing.height(flexSpacing),
         MyCard(
           shadow: MyShadow(elevation: 0.4),
@@ -215,12 +161,14 @@ class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           MyText.titleMedium(
-                            'Danh sách khách hàng',
+                            'Danh sách khách hàng (Odoo · res.partner)',
                             fontWeight: 600,
                           ),
                           MySpacing.height(2),
                           MyText.bodySmall(
-                            'Chọn một khách hàng để xem thông tin chi tiết và lịch sử đơn hàng.',
+                            _isLoading
+                                ? 'Đang tải dữ liệu thật từ Odoo...'
+                                : 'Tổng ${items.length} khách hàng. Chọn một dòng để xem đơn hàng từ Odoo.',
                             muted: true,
                           ),
                         ],
@@ -228,11 +176,10 @@ class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
                       SizedBox(
                         width: 280,
                         child: AppInput(
-                          hintText: 'Tìm theo tên, mã KH, SĐT...',
+                          hintText: 'Tìm theo tên, mã KH, SĐT, email...',
                           fontSize: 12.5,
-                          onChanged: (value) => setState(
-                            () => _query = value.trim().toLowerCase(),
-                          ),
+                          onChanged: (value) =>
+                              setState(() => _query = value.trim().toLowerCase()),
                           prefixIcon: Icon(
                             RemixIcons.search_line,
                             size: 16,
@@ -246,143 +193,7 @@ class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
               ),
               Padding(
                 padding: MySpacing.all(20),
-                child: MyContainer.bordered(
-                  width: double.infinity,
-                  paddingAll: 0,
-                  borderRadiusAll: 8,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minWidth: constraints.maxWidth,
-                        ),
-                        child: DataTable(
-                          showCheckboxColumn: false,
-                          columnSpacing: 24,
-                          horizontalMargin: 20,
-                          columns: [
-                            DataColumn(
-                              label: MyText.titleSmall(
-                                'Khách hàng',
-                                fontWeight: 600,
-                              ),
-                            ),
-                            DataColumn(
-                              label: MyText.titleSmall(
-                                'Mã KH',
-                                fontWeight: 600,
-                              ),
-                            ),
-                            DataColumn(
-                              label: MyText.titleSmall(
-                                'Số điện thoại',
-                                fontWeight: 600,
-                              ),
-                            ),
-                            DataColumn(
-                              label: MyText.titleSmall(
-                                'Tổng chi tiêu',
-                                fontWeight: 600,
-                              ),
-                            ),
-                            DataColumn(
-                              label: MyText.titleSmall(
-                                'Đơn hàng',
-                                fontWeight: 600,
-                              ),
-                            ),
-                            DataColumn(
-                              label: MyText.titleSmall(
-                                'Thao tác',
-                                fontWeight: 600,
-                              ),
-                            ),
-                          ],
-                          rows: items.map((customer) {
-                            return DataRow(
-                              onSelectChanged: (_) =>
-                                  setState(() => _selectedCustomer = customer),
-                              cells: [
-                                DataCell(
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      CircleAvatar(
-                                        backgroundImage: AssetImage(
-                                          customer.avatar,
-                                        ),
-                                        radius: 16,
-                                      ),
-                                      MySpacing.width(12),
-                                      MyText.bodySmall(
-                                        customer.name,
-                                        fontWeight: 600,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                DataCell(MyText.bodySmall(customer.id)),
-                                DataCell(MyText.bodySmall(customer.phone)),
-                                DataCell(
-                                  MyText.bodySmall(
-                                    customer.totalSpent,
-                                    fontWeight: 600,
-                                  ),
-                                ),
-                                DataCell(
-                                  MyContainer(
-                                    padding: MySpacing.xy(10, 4),
-                                    borderRadiusAll: 100,
-                                    color: contentTheme.primary.withValues(
-                                      alpha: 0.14,
-                                    ),
-                                    child: MyText.labelSmall(
-                                      '${customer.orders.length} đơn',
-                                      color: contentTheme.primary,
-                                      fontWeight: 600,
-                                    ),
-                                  ),
-                                ),
-                                DataCell(
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      IconButton(
-                                        tooltip: 'Xem đơn hàng',
-                                        visualDensity: VisualDensity.compact,
-                                        onPressed: () => setState(
-                                          () => _selectedCustomer = customer,
-                                        ),
-                                        icon: Icon(
-                                          RemixIcons.eye_line,
-                                          size: 18,
-                                          color: contentTheme.primary,
-                                        ),
-                                      ),
-                                      IconButton(
-                                        tooltip: 'Xóa khách hàng',
-                                        visualDensity: VisualDensity.compact,
-                                        onPressed: () => setState(
-                                          () => _customers.remove(customer),
-                                        ),
-                                        icon: Icon(
-                                          RemixIcons.delete_bin_line,
-                                          size: 18,
-                                          color: contentTheme.cardTextMuted,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                child: _buildPartnersBody(items),
               ),
             ],
           ),
@@ -391,14 +202,215 @@ class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
     );
   }
 
-  Widget _buildCustomerDetailView(_Customer customer) {
+  Widget _buildPartnersBody(List<OdooPartner> items) {
+    if (_isLoading) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 40),
+        child: Center(
+          child: Column(
+            children: [
+              CircularProgressIndicator(color: contentTheme.primary),
+              MySpacing.height(12),
+              MyText.bodySmall('Đang kết nối Odoo ERP (res.partner)...',
+                  muted: true),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_error != null) {
+      return MyContainer.bordered(
+        paddingAll: 20,
+        borderRadiusAll: 8,
+        borderColor: contentTheme.danger.withValues(alpha: 0.4),
+        color: contentTheme.danger.withValues(alpha: 0.06),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(RemixIcons.error_warning_line, color: contentTheme.danger),
+                MySpacing.width(8),
+                Expanded(
+                  child: MyText.titleSmall(
+                    'Không tải được danh sách từ Odoo',
+                    color: contentTheme.danger,
+                    fontWeight: 700,
+                  ),
+                ),
+              ],
+            ),
+            MySpacing.height(6),
+            MyText.bodySmall(_error!),
+            MySpacing.height(12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: _loadPartners,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: contentTheme.primary,
+                    foregroundColor: contentTheme.onPrimary,
+                    elevation: 0,
+                  ),
+                  icon: const Icon(RemixIcons.refresh_line, size: 16),
+                  label: const Text('Thử lại'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => Get.toNamed('/settings'),
+                  icon: const Icon(RemixIcons.settings_3_line, size: 16),
+                  label: const Text('Kiểm tra cấu hình Odoo'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (items.isEmpty) {
+      return MyContainer.bordered(
+        width: double.infinity,
+        paddingAll: 32,
+        borderRadiusAll: 8,
+        child: Center(
+          child: MyText.bodyMedium(
+            'Không tìm thấy khách hàng nào phù hợp.',
+            muted: true,
+          ),
+        ),
+      );
+    }
+
+    return MyContainer.bordered(
+      width: double.infinity,
+      paddingAll: 0,
+      borderRadiusAll: 8,
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: constraints.maxWidth),
+            child: DataTable(
+              showCheckboxColumn: false,
+              columnSpacing: 24,
+              horizontalMargin: 20,
+              columns: [
+                DataColumn(
+                  label: MyText.titleSmall('Khách hàng', fontWeight: 600),
+                ),
+                DataColumn(
+                  label: MyText.titleSmall('Mã KH', fontWeight: 600),
+                ),
+                DataColumn(
+                  label: MyText.titleSmall('Số điện thoại', fontWeight: 600),
+                ),
+                DataColumn(
+                  label: MyText.titleSmall('Email', fontWeight: 600),
+                ),
+                DataColumn(
+                  label: MyText.titleSmall('Loại', fontWeight: 600),
+                ),
+                DataColumn(
+                  label: MyText.titleSmall('Thao tác', fontWeight: 600),
+                ),
+              ],
+              rows: items.map((partner) {
+                return DataRow(
+                  onSelectChanged: (_) => _openPartnerDetail(partner),
+                  cells: [
+                    DataCell(
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircleAvatar(
+                            radius: 16,
+                            backgroundColor:
+                                contentTheme.primary.withValues(alpha: 0.14),
+                            child: MyText.labelSmall(
+                              partner.initials,
+                              color: contentTheme.primary,
+                              fontWeight: 700,
+                            ),
+                          ),
+                          MySpacing.width(12),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 220),
+                            child: MyText.bodySmall(
+                              partner.name,
+                              fontWeight: 600,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    DataCell(MyText.bodySmall(partner.code)),
+                    DataCell(
+                      MyText.bodySmall(
+                        partner.phone.isNotEmpty ? partner.phone : '—',
+                      ),
+                    ),
+                    DataCell(
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 200),
+                        child: MyText.bodySmall(
+                          partner.email.isNotEmpty ? partner.email : '—',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    DataCell(
+                      MyContainer(
+                        padding: MySpacing.xy(10, 4),
+                        borderRadiusAll: 100,
+                        color: (partner.isCompany
+                                ? contentTheme.info
+                                : contentTheme.primary)
+                            .withValues(alpha: 0.14),
+                        child: MyText.labelSmall(
+                          partner.isCompany ? 'Công ty' : 'Cá nhân',
+                          color: partner.isCompany
+                              ? contentTheme.info
+                              : contentTheme.primary,
+                          fontWeight: 600,
+                        ),
+                      ),
+                    ),
+                    DataCell(
+                      IconButton(
+                        tooltip: 'Xem đơn hàng',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _openPartnerDetail(partner),
+                        icon: Icon(
+                          RemixIcons.eye_line,
+                          size: 18,
+                          color: contentTheme.primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCustomerDetailView(OdooPartner partner) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             OutlinedButton.icon(
-              onPressed: () => setState(() => _selectedCustomer = null),
+              onPressed: () => setState(() => _selectedPartner = null),
               style: OutlinedButton.styleFrom(
                 foregroundColor: contentTheme.onBackground,
                 side: BorderSide(color: contentTheme.cardBorder),
@@ -414,7 +426,15 @@ class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
               label: const Text('Quay lại'),
             ),
             MySpacing.width(12),
-            MyText.titleMedium(customer.name, fontSize: 18, fontWeight: 600),
+            Expanded(
+              child: MyText.titleMedium(
+                partner.name,
+                fontSize: 18,
+                fontWeight: 600,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         MySpacing.height(flexSpacing),
@@ -430,8 +450,14 @@ class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
                 child: Row(
                   children: [
                     CircleAvatar(
-                      backgroundImage: AssetImage(customer.avatar),
-                      radius: 30,
+                      radius: 28,
+                      backgroundColor:
+                          contentTheme.primary.withValues(alpha: 0.14),
+                      child: MyText.titleMedium(
+                        partner.initials,
+                        color: contentTheme.primary,
+                        fontWeight: 700,
+                      ),
                     ),
                     MySpacing.width(16),
                     Expanded(
@@ -444,7 +470,7 @@ class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
                             runSpacing: 6,
                             children: [
                               MyText.titleMedium(
-                                customer.name,
+                                partner.name,
                                 fontWeight: 700,
                               ),
                               MyContainer(
@@ -454,7 +480,7 @@ class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
                                   alpha: 0.14,
                                 ),
                                 child: MyText.labelSmall(
-                                  customer.tier,
+                                  partner.isCompany ? 'Công ty' : 'Cá nhân',
                                   color: contentTheme.primary,
                                   fontWeight: 600,
                                 ),
@@ -463,11 +489,16 @@ class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
                           ),
                           MySpacing.height(6),
                           MyText.bodySmall(
-                            'Mã KH: ${customer.id}  •  ${customer.phone}',
+                            'ID Odoo: ${partner.id}  •  ${partner.phone.isNotEmpty ? partner.phone : 'Chưa có SĐT'}',
                             muted: true,
                           ),
                           MySpacing.height(2),
-                          MyText.bodySmall(customer.email, muted: true),
+                          MyText.bodySmall(
+                            partner.email.isNotEmpty
+                                ? partner.email
+                                : 'Chưa có email',
+                            muted: true,
+                          ),
                         ],
                       ),
                     ),
@@ -480,12 +511,14 @@ class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
                   spacing: 24,
                   runSpacing: 12,
                   children: [
-                    _buildInfoStat('Địa chỉ', customer.address),
                     _buildInfoStat(
-                      'Tổng đơn hàng',
-                      '${customer.orders.length} đơn',
+                      'Địa chỉ',
+                      partner.address.isNotEmpty
+                          ? partner.address
+                          : 'Chưa cập nhật',
                     ),
-                    _buildInfoStat('Tổng chi tiêu', customer.totalSpent),
+                    _buildInfoStat('Mã KH', partner.code),
+                    _buildInfoStat('Số đơn hàng', '${_orders.length} đơn'),
                   ],
                 ),
               ),
@@ -503,107 +536,111 @@ class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
                 child: MyText.titleMedium(
-                  'Danh sách đơn hàng (${customer.orders.length})',
+                  'Danh sách đơn hàng trên Odoo (${_orders.length})',
                   fontWeight: 600,
                 ),
               ),
               Padding(
                 padding: MySpacing.all(20),
-                child: MyContainer.bordered(
-                  width: double.infinity,
-                  paddingAll: 0,
-                  borderRadiusAll: 8,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minWidth: constraints.maxWidth,
-                        ),
-                        child: DataTable(
-                          columnSpacing: 24,
-                          horizontalMargin: 20,
-                          columns: [
-                            DataColumn(
-                              label: MyText.titleSmall(
-                                'Mã đơn',
-                                fontWeight: 600,
-                              ),
-                            ),
-                            DataColumn(
-                              label: MyText.titleSmall(
-                                'Sản phẩm / Dịch vụ',
-                                fontWeight: 600,
-                              ),
-                            ),
-                            DataColumn(
-                              label: MyText.titleSmall(
-                                'Ngày đặt',
-                                fontWeight: 600,
-                              ),
-                            ),
-                            DataColumn(
-                              label: MyText.titleSmall(
-                                'Tổng tiền',
-                                fontWeight: 600,
-                              ),
-                            ),
-                            DataColumn(
-                              label: MyText.titleSmall(
-                                'Trạng thái',
-                                fontWeight: 600,
-                              ),
-                            ),
-                          ],
-                          rows: customer.orders.map((order) {
-                            final statusColor = _statusColor(order.status);
-                            return DataRow(
-                              cells: [
-                                DataCell(
-                                  MyText.bodySmall(
-                                    order.orderId,
-                                    fontWeight: 600,
-                                  ),
-                                ),
-                                DataCell(
-                                  MyText.bodySmall(
-                                    order.product,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                DataCell(MyText.bodySmall(order.date)),
-                                DataCell(
-                                  MyText.bodySmall(
-                                    order.amount,
-                                    fontWeight: 600,
-                                  ),
-                                ),
-                                DataCell(
-                                  MyContainer(
-                                    padding: MySpacing.xy(10, 4),
-                                    borderRadiusAll: 100,
-                                    color: statusColor.withValues(alpha: 0.16),
-                                    child: MyText.labelSmall(
-                                      _statusLabel(order.status),
-                                      color: statusColor,
-                                      fontWeight: 600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                child: _buildOrdersBody(),
               ),
             ],
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildOrdersBody() {
+    if (_isLoadingOrders) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 28),
+        child: Center(
+          child: CircularProgressIndicator(color: contentTheme.primary),
+        ),
+      );
+    }
+
+    if (_ordersError != null) {
+      return MyText.bodySmall(
+        'Không tải được đơn hàng: $_ordersError',
+        color: contentTheme.danger,
+      );
+    }
+
+    if (_orders.isEmpty) {
+      return MyContainer.bordered(
+        width: double.infinity,
+        paddingAll: 24,
+        borderRadiusAll: 8,
+        child: Center(
+          child: MyText.bodySmall(
+            'Khách hàng này chưa có đơn hàng nào trên Odoo (sale.order).',
+            muted: true,
+          ),
+        ),
+      );
+    }
+
+    final currency = NumberFormat('#,##0', 'en_US');
+
+    return MyContainer.bordered(
+      width: double.infinity,
+      paddingAll: 0,
+      borderRadiusAll: 8,
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: constraints.maxWidth),
+            child: DataTable(
+              columnSpacing: 24,
+              horizontalMargin: 20,
+              columns: [
+                DataColumn(
+                  label: MyText.titleSmall('Mã đơn', fontWeight: 600),
+                ),
+                DataColumn(
+                  label: MyText.titleSmall('Ngày tạo', fontWeight: 600),
+                ),
+                DataColumn(
+                  label: MyText.titleSmall('Tổng tiền', fontWeight: 600),
+                ),
+                DataColumn(
+                  label: MyText.titleSmall('Trạng thái', fontWeight: 600),
+                ),
+              ],
+              rows: _orders.map((order) {
+                final statusColor = _statusColor(order.state);
+                return DataRow(
+                  cells: [
+                    DataCell(MyText.bodySmall(order.name, fontWeight: 600)),
+                    DataCell(MyText.bodySmall(order.dateOrder)),
+                    DataCell(
+                      MyText.bodySmall(
+                        '${currency.format(order.amountTotal.round())} ₫',
+                        fontWeight: 600,
+                      ),
+                    ),
+                    DataCell(
+                      MyContainer(
+                        padding: MySpacing.xy(10, 4),
+                        borderRadiusAll: 100,
+                        color: statusColor.withValues(alpha: 0.16),
+                        child: MyText.labelSmall(
+                          _statusLabel(order.state),
+                          color: statusColor,
+                          fontWeight: 600,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -619,71 +656,43 @@ class _CustomersScreenState extends State<CustomersScreen> with UIMixin {
     );
   }
 
-  Color _statusColor(_OrderStatus status) {
-    switch (status) {
-      case _OrderStatus.completed:
+  Color _statusColor(String state) {
+    switch (state) {
+      case 'sale':
+      case 'done':
         return contentTheme.success;
-      case _OrderStatus.shipping:
+      case 'sent':
+      case 'booked':
         return contentTheme.info;
-      case _OrderStatus.pending:
+      case 'draft':
+      case 'to_book':
         return contentTheme.warning;
-      case _OrderStatus.cancelled:
+      case 'cancel':
+      case 'book_refused':
         return contentTheme.danger;
+      default:
+        return contentTheme.secondary;
     }
   }
 
-  String _statusLabel(_OrderStatus status) {
-    switch (status) {
-      case _OrderStatus.completed:
-        return 'Hoàn thành';
-      case _OrderStatus.shipping:
-        return 'Đang giao';
-      case _OrderStatus.pending:
-        return 'Chờ xử lý';
-      case _OrderStatus.cancelled:
+  String _statusLabel(String state) {
+    switch (state) {
+      case 'draft':
+        return 'Nháp (draft)';
+      case 'sent':
+        return 'Đã gửi (sent)';
+      case 'to_book':
+        return 'Chờ duyệt (to_book)';
+      case 'booked':
+        return 'Đã duyệt (booked)';
+      case 'sale':
+        return 'Đã chốt (sale)';
+      case 'done':
+        return 'Hoàn tất (done)';
+      case 'cancel':
         return 'Đã hủy';
+      default:
+        return state.isNotEmpty ? state : 'Không rõ';
     }
   }
-}
-
-enum _OrderStatus { completed, shipping, pending, cancelled }
-
-class _Customer {
-  final String id;
-  final String name;
-  final String avatar;
-  final String phone;
-  final String email;
-  final String address;
-  final String tier;
-  final String totalSpent;
-  final List<_CustomerOrder> orders;
-
-  const _Customer({
-    required this.id,
-    required this.name,
-    required this.avatar,
-    required this.phone,
-    required this.email,
-    required this.address,
-    required this.tier,
-    required this.totalSpent,
-    required this.orders,
-  });
-}
-
-class _CustomerOrder {
-  final String orderId;
-  final String product;
-  final String date;
-  final String amount;
-  final _OrderStatus status;
-
-  const _CustomerOrder({
-    required this.orderId,
-    required this.product,
-    required this.date,
-    required this.amount,
-    required this.status,
-  });
 }

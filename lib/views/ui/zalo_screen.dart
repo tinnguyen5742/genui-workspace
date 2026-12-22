@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_core/helper/services/zalo_ai_api_service.dart';
 import 'package:flutter_core/helper/services/zalo_bridge.dart';
 import 'package:flutter_core/images.dart';
 
@@ -18,9 +19,10 @@ class _ZaloScreenState extends State<ZaloScreen> {
   bool _isOaMode = false;
   bool _isFollowed = false;
   bool _hasTyped = false;
-  final String _senderName = 'Nguyễn Tín';
+  final String _senderName = 'Anh Tư Thủy Sản';
 
-  List<_ZaloMessage> _messages = [];
+  List<ZaloBridgeMessage> _messages = [];
+  final Map<String, bool> _likedMap = {};
   StreamSubscription<List<ZaloBridgeMessage>>? _bridgeSub;
 
   @override
@@ -39,19 +41,8 @@ class _ZaloScreenState extends State<ZaloScreen> {
 
   void _syncFromBridge(List<ZaloBridgeMessage> items) {
     if (!mounted) return;
-    final likedMap = {for (final m in _messages) m.id: m.liked};
     setState(() {
-      _messages = items
-          .map(
-            (e) => _ZaloMessage(
-              id: e.id,
-              text: e.text,
-              time: e.time,
-              isMe: e.fromZalo,
-              liked: likedMap[e.id] ?? false,
-            ),
-          )
-          .toList();
+      _messages = List<ZaloBridgeMessage>.from(items);
     });
     _scrollToBottom();
   }
@@ -76,20 +67,21 @@ class _ZaloScreenState extends State<ZaloScreen> {
     super.dispose();
   }
 
+  String _nowTime() {
+    final now = TimeOfDay.now();
+    return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+  }
+
   void _sendMessage([String? presetText]) {
     final text = (presetText ?? _inputController.text).trim();
     if (text.isEmpty) return;
-
-    final now = TimeOfDay.now();
-    final timeStr =
-        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
     ZaloBridge.instance.sendMessage(
       ZaloBridgeMessage(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         senderName: _senderName,
         text: text,
-        time: timeStr,
+        time: _nowTime(),
         fromZalo: true,
       ),
     );
@@ -97,25 +89,46 @@ class _ZaloScreenState extends State<ZaloScreen> {
       _inputController.clear();
     }
 
-    // Nếu chưa phải yêu cầu báo giá -> AI tự trả lời tư vấn và đồng bộ cả 2 bên (/zalo & /chat)
-    if (!text.toLowerCase().contains('báo giá')) {
-      Future.delayed(const Duration(milliseconds: 600), () {
-        if (!mounted) return;
-        final replyNow = TimeOfDay.now();
-        final replyTime =
-            '${replyNow.hour.toString().padLeft(2, '0')}:${replyNow.minute.toString().padLeft(2, '0')}';
-        ZaloBridge.instance.sendMessage(
-          ZaloBridgeMessage(
-            id: '${DateTime.now().microsecondsSinceEpoch}_ai',
-            senderName: _senderName,
-            text:
-                'Chào anh Tín! Bên em hiện có các mẫu bao bì giấy Kraft và giấy Couche cao cấp chuyên dùng gói quà (định lượng 180–250gsm, có quai xách hoặc nắp gập, in logo theo yêu cầu). Anh dự kiến đặt khoảng bao nhiêu cái để em lên phương án phù hợp nhất ạ?',
-            time: replyTime,
-            fromZalo: false,
-          ),
-        );
-      });
-    }
+    _triggerAiAutoReply(text);
+  }
+
+  void _sendReceiptImage() {
+    ZaloBridge.instance.sendMessage(
+      ZaloBridgeMessage(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        senderName: _senderName,
+        text: 'Anh chuyển khoản cọc rồi nhé, em kiểm tra giúp anh!',
+        time: _nowTime(),
+        fromZalo: true,
+        kind: 'receipt',
+        meta: const {
+          'bankName': 'Vietcombank → ACB',
+          'receiverAccount': '123456789',
+          'receiverName': 'CONG TY TNHH TRAI CA CUU LONG',
+          'amount': '25,470,000 đ',
+          'content': 'COC SO0128',
+          'txCode': 'FT263529918472',
+        },
+      ),
+    );
+  }
+
+  Future<void> _triggerAiAutoReply(String customerText) async {
+    final result = await ZaloAiApiService.instance.processCustomerMessage(
+      customerName: _senderName,
+      message: customerText,
+    );
+    if (!mounted) return;
+
+    ZaloBridge.instance.sendMessage(
+      ZaloBridgeMessage(
+        id: '${DateTime.now().microsecondsSinceEpoch}_ai',
+        senderName: _senderName,
+        text: result.replyText,
+        time: _nowTime(),
+        fromZalo: false,
+      ),
+    );
   }
 
   @override
@@ -175,7 +188,7 @@ class _ZaloScreenState extends State<ZaloScreen> {
               IconButton(
                 tooltip: _isOaMode
                     ? 'Chuyển sang chat $_senderName'
-                    : 'Chuyển sang Patsoft OA',
+                    : 'Chuyển sang Trại cá Cửu Long OA',
                 onPressed: () => setState(() => _isOaMode = !_isOaMode),
                 icon: const Icon(
                   Icons.arrow_back,
@@ -195,7 +208,7 @@ class _ZaloScreenState extends State<ZaloScreen> {
                               children: [
                                 const Flexible(
                                   child: Text(
-                                    'Patsoft - Nhà cung cấp giải pháp E...',
+                                    'Trại cá Cửu Long · OA',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -265,7 +278,7 @@ class _ZaloScreenState extends State<ZaloScreen> {
                 tooltip: 'Xóa lịch sử chat',
                 onPressed: ZaloBridge.instance.clearMessages,
                 icon: const Icon(
-                  Icons.format_list_bulleted,
+                  Icons.delete_outline,
                   color: Colors.white,
                   size: 22,
                 ),
@@ -318,10 +331,6 @@ class _ZaloScreenState extends State<ZaloScreen> {
   }
 
   Widget _buildChatBody() {
-    final hasAskedQuote = _messages.any(
-      (m) => m.isMe && m.text.toLowerCase().contains('báo giá'),
-    );
-
     return Container(
       color: const Color(0xffe2e9f1),
       child: Column(
@@ -339,7 +348,7 @@ class _ZaloScreenState extends State<ZaloScreen> {
                     itemBuilder: (context, index) {
                       final msg = _messages[index];
                       final isLastOutgoing =
-                          msg.isMe && index == _messages.length - 1;
+                          msg.fromZalo && index == _messages.length - 1;
                       return _buildMessageBubble(
                         msg,
                         showReceipt: isLastOutgoing,
@@ -347,101 +356,137 @@ class _ZaloScreenState extends State<ZaloScreen> {
                     },
                   ),
           ),
-          if (_messages.isEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: ActionChip(
-                backgroundColor: Colors.white,
-                side: const BorderSide(color: Color(0xffbfdbfe)),
-                avatar: const Icon(
-                  Icons.bolt,
-                  size: 16,
-                  color: Color(0xff0088ff),
-                ),
-                label: const Text(
-                  'Chào! anh muốn đặt bao bì giấy gói quà, tư vấn cho anh nhé.',
-                  style: TextStyle(
-                    color: Color(0xff0088ff),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                onPressed: () => _sendMessage(
-                  'Chào! anh muốn đặt bao bì giấy gói quà, tư vấn cho anh nhé.',
-                ),
-              ),
-            )
-          else if (!hasAskedQuote)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: ActionChip(
-                backgroundColor: Colors.white,
-                side: const BorderSide(color: Color(0xffbfdbfe)),
-                avatar: const Icon(
-                  Icons.request_quote_outlined,
-                  size: 16,
-                  color: Color(0xff0088ff),
-                ),
-                label: const Text(
-                  'Gửi báo giá cho anh 1000 bao bì giấy gói quà nhé',
-                  style: TextStyle(
-                    color: Color(0xff0088ff),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                onPressed: () => _sendMessage(
-                  'Gửi báo giá cho anh 1000 bao bì giấy gói quà nhé',
-                ),
-              ),
-            ),
+          _buildQuickActionBanner(),
         ],
       ),
     );
   }
 
+  Widget _buildQuickActionBanner() {
+    final hasAskedPrice = _messages.any((m) => m.fromZalo);
+    final hasDeal = _messages.any(
+      (m) =>
+          m.fromZalo &&
+          (m.text.contains('28') || m.text.toLowerCase().contains('chốt')),
+    );
+    final hasSubmitted = _messages.any(
+      (m) =>
+          m.fromZalo &&
+          (m.text.toLowerCase().contains('duyệt') ||
+              m.text.toLowerCase().contains('ok em')),
+    );
+    final hasQuoteQr = _messages.any((m) => m.kind == 'quote_qr');
+    final hasReceipt = _messages.any((m) => m.kind == 'receipt');
+
+    if (!hasAskedPrice) {
+      return _actionChip(
+        icon: Icons.bolt,
+        label: '1. Hỏi giá 3 tấn cá tra 0.8–1kg',
+        onTap: () => _sendMessage(
+          'Em ơi, nay bên trại còn cá tra thịt loại 8 lạng - 1 ký không? Báo giá giúp anh lấy 3 tấn chiều mai xe qua cân.',
+        ),
+      );
+    }
+    if (!hasDeal) {
+      return _actionChip(
+        icon: Icons.handshake_outlined,
+        label: '2. Trả giá 28.300 đ/kg (15h chiều mai bắt)',
+        onTap: () => _sendMessage(
+          'Chốt 28.300 đ/kg được không em, 15h chiều mai anh cho xe vô cân đủ 3 tấn tại Ao 07!',
+        ),
+      );
+    }
+    if (!hasSubmitted) {
+      return _actionChip(
+        icon: Icons.send_outlined,
+        label: '3. Đồng ý gửi Giám đốc duyệt đơn SO0128',
+        onTap: () => _sendMessage(
+          'Ok em, gửi Giám đốc duyệt giá 28.300 đ/kg giúp anh nhé.',
+        ),
+      );
+    }
+    if (hasQuoteQr && !hasReceipt) {
+      return _actionChip(
+        icon: Icons.receipt_long_outlined,
+        label: '4. Gửi ảnh biên lai chuyển khoản cọc 25.470.000 đ',
+        onTap: _sendReceiptImage,
+      );
+    }
+    return const SizedBox.shrink();
+  }
+
+  Widget _actionChip({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      child: ActionChip(
+        backgroundColor: Colors.white,
+        side: const BorderSide(color: Color(0xffbfdbfe)),
+        avatar: Icon(icon, size: 16, color: const Color(0xff0088ff)),
+        label: Text(
+          label,
+          style: const TextStyle(
+            color: Color(0xff0088ff),
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        onPressed: onTap,
+      ),
+    );
+  }
+
   Widget _buildMessageBubble(
-    _ZaloMessage msg, {
+    ZaloBridgeMessage msg, {
     required bool showReceipt,
   }) {
-    if (msg.isMe) {
+    if (msg.fromZalo) {
       return Padding(
-        padding: const EdgeInsets.only(bottom: 12, left: 56),
+        padding: const EdgeInsets.only(bottom: 12, left: 52),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xffd5eeff),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: const Color(0xffc2e0f4),
-                  width: 0.8,
+            if (msg.kind == 'receipt')
+              _buildReceiptBubble(msg)
+            else
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xffd5eeff),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: const Color(0xffc2e0f4),
+                    width: 0.8,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      msg.text,
+                      style: const TextStyle(
+                        color: Color(0xff111827),
+                        fontSize: 14.5,
+                        height: 1.38,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      msg.time,
+                      style: const TextStyle(
+                        color: Color(0xff6b7280),
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    msg.text,
-                    style: const TextStyle(
-                      color: Color(0xff111827),
-                      fontSize: 15.5,
-                      height: 1.35,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    msg.time,
-                    style: const TextStyle(
-                      color: Color(0xff6b7280),
-                      fontSize: 11.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
             if (showReceipt) ...[
               const SizedBox(height: 6),
               Container(
@@ -472,8 +517,10 @@ class _ZaloScreenState extends State<ZaloScreen> {
       );
     }
 
+    final isLiked = _likedMap[msg.id] ?? false;
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14, right: 48),
+      padding: const EdgeInsets.only(bottom: 14, right: 44),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -486,47 +533,50 @@ class _ZaloScreenState extends State<ZaloScreen> {
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-                Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.04),
-                        blurRadius: 4,
-                        offset: const Offset(0, 1),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        msg.text,
-                        style: const TextStyle(
-                          color: Color(0xff111827),
-                          fontSize: 15.5,
-                          height: 1.35,
+                if (msg.kind == 'quote_qr')
+                  _buildQuoteQrBubble(msg)
+                else
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.04),
+                          blurRadius: 4,
+                          offset: const Offset(0, 1),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        msg.time,
-                        style: const TextStyle(
-                          color: Color(0xff6b7280),
-                          fontSize: 11.5,
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          msg.text,
+                          style: const TextStyle(
+                            color: Color(0xff111827),
+                            fontSize: 14.5,
+                            height: 1.38,
+                          ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 4),
+                        Text(
+                          msg.time,
+                          style: const TextStyle(
+                            color: Color(0xff6b7280),
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
                 Positioned(
                   right: 4,
                   bottom: -2,
                   child: InkWell(
-                    onTap: () => setState(() => msg.liked = !msg.liked),
+                    onTap: () => setState(() => _likedMap[msg.id] = !isLiked),
                     borderRadius: BorderRadius.circular(100),
                     child: Container(
                       width: 24,
@@ -547,9 +597,9 @@ class _ZaloScreenState extends State<ZaloScreen> {
                         ],
                       ),
                       child: Icon(
-                        msg.liked ? Icons.favorite : Icons.favorite_border,
+                        isLiked ? Icons.favorite : Icons.favorite_border,
                         size: 13.5,
-                        color: msg.liked
+                        color: isLiked
                             ? const Color(0xffef4444)
                             : const Color(0xff6b7280),
                       ),
@@ -564,13 +614,181 @@ class _ZaloScreenState extends State<ZaloScreen> {
     );
   }
 
+  Widget _buildQuoteQrBubble(ZaloBridgeMessage msg) {
+    final meta = msg.meta ?? {};
+    final orderCode = meta['orderCode']?.toString() ?? 'SO0128';
+    final deposit = meta['depositAmount']?.toString() ?? '25,470,000 đ';
+    final content = meta['content']?.toString() ?? 'COC $orderCode';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xffbfdbfe), width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            msg.text,
+            style: const TextStyle(
+              color: Color(0xff111827),
+              fontSize: 13.8,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xfff8fafc),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xffe2e8f0)),
+            ),
+            child: Column(
+              children: [
+                const Text(
+                  'VIETQR ĐẶT CỌC 30%',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xff0088ff),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xffe2e8f0)),
+                  ),
+                  child: const Icon(
+                    Icons.qr_code_2,
+                    size: 110,
+                    color: Color(0xff0f172a),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'ACB · 123456789 · $deposit',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xff0f172a),
+                  ),
+                ),
+                Text(
+                  'Nội dung: $content',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: Color(0xff475569),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            msg.time,
+            style: const TextStyle(color: Color(0xff6b7280), fontSize: 11.5),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReceiptBubble(ZaloBridgeMessage msg) {
+    final meta = msg.meta ?? {};
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xffd5eeff),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xffc2e0f4), width: 0.8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xffbbf7d0)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(
+                      Icons.check_circle,
+                      size: 16,
+                      color: Color(0xff16a34a),
+                    ),
+                    SizedBox(width: 6),
+                    Text(
+                      'CHUYỂN KHOẢN THÀNH CÔNG',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xff16a34a),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  meta['amount']?.toString() ?? '25,470,000 đ',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xff0f172a),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'NH: ${meta['bankName'] ?? 'ACB'} · STK: ${meta['receiverAccount'] ?? '123456789'}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: Color(0xff475569),
+                  ),
+                ),
+                Text(
+                  'ND: ${meta['content'] ?? 'COC SO0128'} · Mã GD: ${meta['txCode'] ?? 'FT263529918472'}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: Color(0xff475569),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            msg.text,
+            style: const TextStyle(color: Color(0xff111827), fontSize: 14),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            msg.time,
+            style: const TextStyle(color: Color(0xff6b7280), fontSize: 11.5),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildInputBar() {
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(
-          top: BorderSide(color: Color(0xffe5e7eb), width: 0.8),
-        ),
+        border: Border(top: BorderSide(color: Color(0xffe5e7eb), width: 0.8)),
       ),
       child: SafeArea(
         top: false,
@@ -634,7 +852,8 @@ class _ZaloScreenState extends State<ZaloScreen> {
                   ),
                 ),
                 IconButton(
-                  onPressed: () {},
+                  tooltip: 'Gửi ảnh biên lai mẫu',
+                  onPressed: _sendReceiptImage,
                   icon: const Icon(
                     Icons.image_outlined,
                     color: Color(0xff6b7280),
@@ -648,20 +867,4 @@ class _ZaloScreenState extends State<ZaloScreen> {
       ),
     );
   }
-}
-
-class _ZaloMessage {
-  final String id;
-  final String text;
-  final String time;
-  final bool isMe;
-  bool liked;
-
-  _ZaloMessage({
-    required this.id,
-    required this.text,
-    required this.time,
-    required this.isMe,
-    this.liked = false,
-  });
 }

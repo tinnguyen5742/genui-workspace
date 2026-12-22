@@ -1,11 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_core/helper/services/odoo_rpc_service.dart';
 import 'package:flutter_core/helper/theme/app_notifier.dart';
 import 'package:flutter_core/helper/utils/my_shadow.dart';
 import 'package:flutter_core/helper/utils/ui_mixins.dart';
-import 'package:flutter_core/helper/widgets/my_breadcrumb.dart';
-import 'package:flutter_core/helper/widgets/my_breadcrumb_item.dart';
 import 'package:flutter_core/helper/widgets/my_card.dart';
 import 'package:flutter_core/helper/widgets/my_container.dart';
 import 'package:flutter_core/helper/widgets/my_flex.dart';
@@ -39,10 +38,23 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
   );
   final _maxTokensController = TextEditingController(text: '2048');
 
+  final _odooUrlController = TextEditingController(
+    text: 'http://42.1.111.50:8066/jsonrpc',
+  );
+  final _odooDbController = TextEditingController(text: 'PAT');
+  final _odooUidController = TextEditingController(text: '2');
+  final _odooApiKeyController = TextEditingController(
+    text: '057d489c33d2ea26b2bc1614fd9e63f2a8448a09',
+  );
+  final _odooModelController = TextEditingController(text: 'res.partner');
+
   bool _hideApiKey = true;
+  bool _hideOdooApiKey = true;
+  bool _enableOdoo = true;
   bool _enableGenUi = true;
   bool _enableMemory = true;
   bool _isSaving = false;
+  bool _isTestingOdoo = false;
   double _temperature = 0.7;
   String _selectedModel = 'Gemini 2.5 Flash';
   String _responseLanguage = 'Tiếng Việt';
@@ -72,6 +84,11 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
     _endpointController.dispose();
     _contextController.dispose();
     _maxTokensController.dispose();
+    _odooUrlController.dispose();
+    _odooDbController.dispose();
+    _odooUidController.dispose();
+    _odooApiKeyController.dispose();
+    _odooModelController.dispose();
     super.dispose();
   }
 
@@ -99,40 +116,79 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
         }
         _enableGenUi = data['enableGenUi'] as bool? ?? true;
         _enableMemory = data['enableMemory'] as bool? ?? true;
+
+        _odooUrlController.text =
+            data['odooUrl'] as String? ?? _odooUrlController.text;
+        _odooDbController.text =
+            data['odooDb'] as String? ?? _odooDbController.text;
+        _odooUidController.text =
+            data['odooUid'] as String? ?? _odooUidController.text;
+        final savedOdooKey = data['odooApiKey'] as String? ?? '';
+        if (savedOdooKey.isNotEmpty) {
+          _odooApiKeyController.text = savedOdooKey;
+        }
+        _odooModelController.text =
+            data['odooModel'] as String? ?? _odooModelController.text;
+        _enableOdoo = data['enableOdoo'] as bool? ?? true;
       });
     } catch (_) {
-      // Ignore malformed stored config and keep defaults.
+      // Keep default values if stored JSON is malformed.
     }
+  }
+
+  Future<void> _persistConfig() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _storageKey,
+      jsonEncode({
+        'apiKey': _apiKeyController.text.trim(),
+        'endpoint': _endpointController.text.trim(),
+        'contextAi': _contextController.text.trim(),
+        'maxTokens': _maxTokensController.text.trim(),
+        'temperature': _temperature,
+        'model': _selectedModel,
+        'language': _responseLanguage,
+        'enableGenUi': _enableGenUi,
+        'enableMemory': _enableMemory,
+        'odooUrl': _odooUrlController.text.trim(),
+        'odooDb': _odooDbController.text.trim(),
+        'odooUid': _odooUidController.text.trim(),
+        'odooApiKey': _odooApiKeyController.text.trim(),
+        'odooModel': _odooModelController.text.trim(),
+        'enableOdoo': _enableOdoo,
+      }),
+    );
   }
 
   Future<void> _saveConfig() async {
     setState(() => _isSaving = true);
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        _storageKey,
-        jsonEncode({
-          'apiKey': _apiKeyController.text.trim(),
-          'endpoint': _endpointController.text.trim(),
-          'contextAi': _contextController.text.trim(),
-          'maxTokens': _maxTokensController.text.trim(),
-          'temperature': _temperature,
-          'model': _selectedModel,
-          'language': _responseLanguage,
-          'enableGenUi': _enableGenUi,
-          'enableMemory': _enableMemory,
-        }),
-      );
+      await _persistConfig();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Đã lưu cấu hình AI thành công!'),
-          backgroundColor: contentTheme.primary,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      _showToast('Đã lưu cấu hình AI & Odoo thành công!', contentTheme.primary);
     } finally {
       if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _testOdooConnection() async {
+    setState(() => _isTestingOdoo = true);
+    try {
+      await _persistConfig();
+      final partners = await OdooRpcService.instance.fetchPartners(limit: 1);
+      if (!mounted) return;
+      _showToast(
+        'Kết nối Odoo thành công! (Tìm thấy dữ liệu ${partners.isNotEmpty ? partners.first.name : 'res.partner'})',
+        contentTheme.success,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showToast(
+        'Lỗi kết nối Odoo: ${e.toString().replaceFirst('Exception: ', '')}',
+        contentTheme.danger,
+      );
+    } finally {
+      if (mounted) setState(() => _isTestingOdoo = false);
     }
   }
 
@@ -149,7 +205,23 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
       _responseLanguage = _languages.first;
       _enableGenUi = true;
       _enableMemory = true;
+      _odooUrlController.text = 'http://42.1.111.50:8066/jsonrpc';
+      _odooDbController.text = 'PAT';
+      _odooUidController.text = '2';
+      _odooApiKeyController.text = '057d489c33d2ea26b2bc1614fd9e63f2a8448a09';
+      _odooModelController.text = 'res.partner';
+      _enableOdoo = true;
     });
+  }
+
+  void _showToast(String message, Color color) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: color,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   @override
@@ -160,77 +232,81 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
             children: [
-              MyText.titleMedium('Cấu hình', fontSize: 18, fontWeight: 600),
+              MyText.titleMedium(
+                'Cấu hình AI & Odoo ERP',
+                fontSize: 18,
+                fontWeight: 600,
+              ),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _isSaving ? null : _resetDefaults,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: contentTheme.cardText,
+                      side: BorderSide(color: contentTheme.cardBorder),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(RemixIcons.refresh_line, size: 16),
+                    label: const Text('Khôi phục mặc định'),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: _isSaving ? null : _saveConfig,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: contentTheme.primary,
+                      foregroundColor: contentTheme.onPrimary,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 11,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: _isSaving
+                        ? SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: contentTheme.onPrimary,
+                            ),
+                          )
+                        : const Icon(RemixIcons.save_3_line, size: 16),
+                    label: Text(_isSaving ? 'Đang lưu...' : 'Lưu cấu hình'),
+                  ),
+                ],
+              ),
             ],
           ),
           MySpacing.height(flexSpacing),
           MyFlex(
             children: [
-              MyFlexItem(sizes: 'lg-8', child: _buildConnectionCard()),
-              MyFlexItem(sizes: 'lg-4', child: _buildParametersCard()),
+              MyFlexItem(sizes: 'lg-7', child: _buildAiCard()),
+              MyFlexItem(sizes: 'lg-5', child: _buildParametersCard()),
+              MyFlexItem(sizes: 'lg-12', child: _buildOdooCard()),
             ],
-          ),
-          MySpacing.height(20),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 10,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _isSaving ? null : _resetDefaults,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: contentTheme.cardText,
-                    side: BorderSide(color: contentTheme.cardBorder),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 14,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: const Icon(RemixIcons.refresh_line, size: 17),
-                  label: const Text('Khôi phục mặc định'),
-                ),
-                ElevatedButton.icon(
-                  onPressed: _isSaving ? null : _saveConfig,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: contentTheme.primary,
-                    foregroundColor: contentTheme.onPrimary,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 22,
-                      vertical: 14,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: _isSaving
-                      ? SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: contentTheme.onPrimary,
-                          ),
-                        )
-                      : const Icon(RemixIcons.save_3_line, size: 17),
-                  label: Text(_isSaving ? 'Đang lưu...' : 'Lưu cấu hình'),
-                ),
-              ],
-            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildConnectionCard() {
+  Widget _buildAiCard() {
     return MyCard(
       shadow: MyShadow(elevation: 0.4),
       borderRadiusAll: 12,
@@ -249,7 +325,6 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
             controller: _apiKeyController,
             label: 'API Key',
             hintText: 'Nhập khóa API (ví dụ: AIza... hoặc sk-...)',
-            helperText: 'Khóa được lưu cục bộ trên trình duyệt/thiết bị.',
             obscureText: _hideApiKey,
             prefixIcon: Icon(
               RemixIcons.key_2_line,
@@ -266,7 +341,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
               ),
             ),
           ),
-          MySpacing.height(16),
+          MySpacing.height(14),
           MyFlex(
             contentPadding: false,
             children: [
@@ -297,15 +372,13 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
               ),
             ],
           ),
-          MySpacing.height(16),
+          MySpacing.height(14),
           AppInput(
             controller: _contextController,
             label: 'Context AI (System Prompt)',
             hintText: 'Nhập vai trò, phong cách trả lời và nghiệp vụ cho AI...',
-            helperText:
-                'Nội dung này được gửi kèm ở đầu mỗi hội thoại để định hướng AI.',
-            minLines: 5,
-            maxLines: 8,
+            minLines: 4,
+            maxLines: 7,
           ),
         ],
       ),
@@ -350,10 +423,10 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
             divisions: 10,
             onChanged: (value) => setState(() => _temperature = value),
           ),
-          MySpacing.height(12),
+          MySpacing.height(10),
           AppInput(
             controller: _maxTokensController,
-            label: 'Giới hạn Token tối đa (Max Tokens)',
+            label: 'Giới hạn Token tối đa',
             hintText: '2048',
             keyboardType: TextInputType.number,
             prefixIcon: Icon(
@@ -362,7 +435,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
               color: contentTheme.cardTextMuted,
             ),
           ),
-          MySpacing.height(16),
+          MySpacing.height(14),
           _buildDropdown(
             label: 'Ngôn ngữ phản hồi mặc định',
             value: _responseLanguage,
@@ -372,7 +445,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
               if (value != null) setState(() => _responseLanguage = value);
             },
           ),
-          MySpacing.height(16),
+          MySpacing.height(14),
           Divider(color: contentTheme.cardBorder),
           MySpacing.height(8),
           _buildSwitchRow(
@@ -387,6 +460,165 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
             subtitle: 'Giữ lại lịch sử các câu hỏi trước trong phiên.',
             value: _enableMemory,
             onChanged: (val) => setState(() => _enableMemory = val),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOdooCard() {
+    return MyCard(
+      shadow: MyShadow(elevation: 0.4),
+      borderRadiusAll: 12,
+      paddingAll: 20,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  MyText.titleMedium('Cấu hình Odoo ERP', fontWeight: 600),
+                  MySpacing.height(4),
+                  MyText.bodySmall(
+                    'Thông số JSON-RPC kết nối Odoo dùng cho Khách hàng, Tổng quan và tạo Báo giá/SO.',
+                    muted: true,
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _isTestingOdoo ? null : _testOdooConnection,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: contentTheme.primary,
+                      side: BorderSide(
+                        color: contentTheme.primary.withValues(alpha: 0.5),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: _isTestingOdoo
+                        ? SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: contentTheme.primary,
+                            ),
+                          )
+                        : const Icon(RemixIcons.plug_line, size: 16),
+                    label: Text(
+                      _isTestingOdoo ? 'Đang kiểm tra...' : 'Kiểm tra kết nối',
+                    ),
+                  ),
+                  MySpacing.width(12),
+                  Switch(
+                    value: _enableOdoo,
+                    activeThumbColor: contentTheme.primary,
+                    onChanged: (val) => setState(() => _enableOdoo = val),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          MySpacing.height(18),
+          MyFlex(
+            contentPadding: false,
+            children: [
+              MyFlexItem(
+                sizes: 'lg-6 md-6',
+                child: AppInput(
+                  controller: _odooUrlController,
+                  label: 'Odoo JSON-RPC URL',
+                  hintText: 'http://42.1.111.50:8066/jsonrpc',
+                  prefixIcon: Icon(
+                    RemixIcons.server_line,
+                    size: 17,
+                    color: contentTheme.cardTextMuted,
+                  ),
+                ),
+              ),
+              MyFlexItem(
+                sizes: 'lg-3 md-6',
+                child: AppInput(
+                  controller: _odooDbController,
+                  label: 'Database (db)',
+                  hintText: 'PAT',
+                  prefixIcon: Icon(
+                    RemixIcons.database_2_line,
+                    size: 17,
+                    color: contentTheme.cardTextMuted,
+                  ),
+                ),
+              ),
+              MyFlexItem(
+                sizes: 'lg-3 md-6',
+                child: AppInput(
+                  controller: _odooUidController,
+                  label: 'User ID (uid)',
+                  hintText: '2',
+                  keyboardType: TextInputType.number,
+                  prefixIcon: Icon(
+                    RemixIcons.user_settings_line,
+                    size: 17,
+                    color: contentTheme.cardTextMuted,
+                  ),
+                ),
+              ),
+              MyFlexItem(
+                sizes: 'lg-6 md-6',
+                child: AppInput(
+                  controller: _odooApiKeyController,
+                  label: 'Odoo API Key',
+                  hintText: 'Nhập API Key từ Odoo',
+                  obscureText: _hideOdooApiKey,
+                  prefixIcon: Icon(
+                    RemixIcons.key_line,
+                    size: 17,
+                    color: contentTheme.cardTextMuted,
+                  ),
+                  suffixIcon: IconButton(
+                    tooltip: _hideOdooApiKey
+                        ? 'Hiện Odoo API Key'
+                        : 'Ẩn Odoo API Key',
+                    onPressed: () =>
+                        setState(() => _hideOdooApiKey = !_hideOdooApiKey),
+                    icon: Icon(
+                      _hideOdooApiKey
+                          ? RemixIcons.eye_line
+                          : RemixIcons.eye_off_line,
+                      size: 17,
+                      color: contentTheme.cardTextMuted,
+                    ),
+                  ),
+                ),
+              ),
+              MyFlexItem(
+                sizes: 'lg-6 md-6',
+                child: AppInput(
+                  controller: _odooModelController,
+                  label: 'Model mặc định',
+                  hintText: 'res.partner',
+                  prefixIcon: Icon(
+                    RemixIcons.table_line,
+                    size: 17,
+                    color: contentTheme.cardTextMuted,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

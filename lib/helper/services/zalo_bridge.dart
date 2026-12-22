@@ -7,6 +7,8 @@ class ZaloBridgeMessage {
   final String text;
   final String time;
   final bool fromZalo;
+  final String kind; // 'text' | 'quote_qr' | 'receipt' | 'confirmed'
+  final Map<String, dynamic>? meta;
 
   const ZaloBridgeMessage({
     required this.id,
@@ -14,6 +16,8 @@ class ZaloBridgeMessage {
     required this.text,
     required this.time,
     required this.fromZalo,
+    this.kind = 'text',
+    this.meta,
   });
 
   Map<String, dynamic> toJson() => {
@@ -22,15 +26,20 @@ class ZaloBridgeMessage {
         'text': text,
         'time': time,
         'fromZalo': fromZalo,
+        'kind': kind,
+        if (meta != null) 'meta': meta,
       };
 
   factory ZaloBridgeMessage.fromJson(Map<String, dynamic> json) {
+    final rawMeta = json['meta'];
     return ZaloBridgeMessage(
       id: json['id'] as String? ?? '',
-      senderName: json['senderName'] as String? ?? 'Nguyễn Tín',
+      senderName: json['senderName'] as String? ?? 'Anh Tư Thủy Sản',
       text: json['text'] as String? ?? '',
       time: json['time'] as String? ?? '',
       fromZalo: json['fromZalo'] as bool? ?? true,
+      kind: json['kind'] as String? ?? 'text',
+      meta: rawMeta is Map ? Map<String, dynamic>.from(rawMeta) : null,
     );
   }
 }
