@@ -408,6 +408,33 @@ class OdooRpcService {
     );
 
     final orderId = (createdId as num).toInt();
+
+    // Chuyển trạng thái đơn sang 'booked' (nếu DB có cài ps_sale_approval),
+    // nếu DB chuẩn chưa có 'booked' thì fallback sang 'sent'.
+    try {
+      await executeKw(
+        model: 'sale.order',
+        method: 'write',
+        args: [
+          [orderId],
+          {'state': 'booked'},
+        ],
+      );
+    } catch (_) {
+      try {
+        await executeKw(
+          model: 'sale.order',
+          method: 'write',
+          args: [
+            [orderId],
+            {'state': 'sent'},
+          ],
+        );
+      } catch (_) {
+        // Giữ nguyên draft nếu không cho phép ghi trực tiếp state.
+      }
+    }
+
     final orderName = await _readOrderName(orderId);
     return OdooCreatedOrder(
       id: orderId,
