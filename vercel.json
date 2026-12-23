@@ -9,6 +9,14 @@
       "destination": "http://42.1.111.50:8066/:path*"
     },
     {
+      "source": "/zalo-api/:path*",
+      "destination": "https://openapi.zalo.me/:path*"
+    },
+    {
+      "source": "/zalo-oauth/:path*",
+      "destination": "https://oauth.zaloapp.com/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

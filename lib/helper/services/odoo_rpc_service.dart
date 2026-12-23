@@ -532,6 +532,37 @@ class OdooRpcService {
         .toList();
   }
 
+  /// Lấy danh sách đơn hàng gần nhất từ Odoo (dùng cho PAIA Assistant).
+  Future<List<OdooSaleOrder>> fetchRecentOrders({int limit = 10}) async {
+    final config = await OdooConfig.load();
+    final orderDomain = <dynamic>[
+      if (config.companyId != null) ['company_id', '=', config.companyId],
+    ];
+    final result = await executeKw(
+      model: 'sale.order',
+      method: 'search_read',
+      args: [orderDomain],
+      kwargs: {
+        'fields': [
+          'id',
+          'name',
+          'partner_id',
+          'date_order',
+          'amount_total',
+          'state',
+        ],
+        'limit': limit,
+        'order': 'date_order desc, id desc',
+      },
+    );
+
+    if (result is! List) return const [];
+    return result
+        .whereType<Map>()
+        .map((e) => OdooSaleOrder.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
   /// Lấy dữ liệu tổng hợp thật từ Odoo cho trang Dashboard.
   Future<OdooDashboardSummary> fetchDashboardSummary() async {
     final config = await OdooConfig.load();
@@ -612,7 +643,7 @@ class OdooRpcService {
         ],
       ],
       kwargs: const {
-        'fields': ['id', 'customer_rank'],
+        'fields': ['id', 'customer_rank', 'phone'],
         'limit': 1,
       },
     );
@@ -621,13 +652,21 @@ class OdooRpcService {
       final map = existing.first as Map;
       final id = (map['id'] as num).toInt();
       final rank = (map['customer_rank'] as num?)?.toInt() ?? 0;
-      if (rank < 1) {
+      final existingPhone =
+          (map['phone'] == null || map['phone'] == false)
+          ? ''
+          : map['phone'].toString().trim();
+      final updates = <String, dynamic>{
+        if (rank < 1) 'customer_rank': 1,
+        if (phone.isNotEmpty && existingPhone.isEmpty) 'phone': phone,
+      };
+      if (updates.isNotEmpty) {
         await executeKw(
           model: 'res.partner',
           method: 'write',
           args: [
             [id],
-            {'customer_rank': 1},
+            updates,
           ],
         );
       }
@@ -740,6 +779,28 @@ class OdooRpcService {
       if (name.isNotEmpty) return name;
     }
     return 'SO#$orderId';
+  }
+
+  Future<int?> findQuotationIdByName(String orderName) async {
+    final trimmed = orderName.trim();
+    if (trimmed.isEmpty) return null;
+    final rows = await executeKw(
+      model: 'sale.order',
+      method: 'search_read',
+      args: [
+        [
+          ['name', '=', trimmed],
+        ],
+      ],
+      kwargs: const {
+        'fields': ['id'],
+        'limit': 1,
+      },
+    );
+    if (rows is List && rows.isNotEmpty && rows.first is Map) {
+      return ((rows.first as Map)['id'] as num?)?.toInt();
+    }
+    return null;
   }
 
   /// Tạo mới Báo giá (`sale.order` ở trạng thái `draft`) trên Odoo.
@@ -980,6 +1041,7 @@ class OdooProduct {
 class OdooSaleOrder {
   final int id;
   final String name;
+  final String partnerName;
   final String dateOrder;
   final double amountTotal;
   final String state;
@@ -987,6 +1049,7 @@ class OdooSaleOrder {
   const OdooSaleOrder({
     required this.id,
     required this.name,
+    this.partnerName = '',
     required this.dateOrder,
     required this.amountTotal,
     required this.state,
@@ -995,9 +1058,16 @@ class OdooSaleOrder {
   factory OdooSaleOrder.fromJson(Map<String, dynamic> json) {
     String clean(dynamic v) => (v == null || v == false) ? '' : v.toString();
 
+    String partner = '';
+    final rawPartner = json['partner_id'];
+    if (rawPartner is List && rawPartner.length >= 2) {
+      partner = clean(rawPartner[1]);
+    }
+
     return OdooSaleOrder(
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: clean(json['name']),
+      partnerName: partner,
       dateOrder: clean(json['date_order']),
       amountTotal: (json['amount_total'] as num?)?.toDouble() ?? 0,
       state: clean(json['state']),

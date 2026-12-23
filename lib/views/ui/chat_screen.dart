@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_core/genui/controller/genui_chat_controller.dart';
 import 'package:flutter_core/genui/widgets/genui_chat_drawer.dart';
 import 'package:flutter_core/helper/services/odoo_rpc_service.dart';
 import 'package:flutter_core/helper/services/zalo_ai_api_service.dart';
 import 'package:flutter_core/helper/services/zalo_bridge.dart';
+import 'package:flutter_core/helper/services/zalo_oa_service.dart';
 import 'package:flutter_core/helper/theme/app_notifier.dart';
 import 'package:flutter_core/helper/theme/theme_customizer.dart';
 import 'package:flutter_core/helper/utils/ui_mixins.dart';
@@ -14,7 +14,6 @@ import 'package:flutter_core/helper/widgets/my_spacing.dart';
 import 'package:flutter_core/helper/widgets/my_text.dart';
 import 'package:flutter_core/views/layout/layout.dart';
 import 'package:flutter_core/widgets/app_input.dart';
-import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import 'package:remixicon/remixicon.dart';
 
@@ -25,7 +24,8 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> with UIMixin {
+class _ChatScreenState extends State<ChatScreen>
+    with UIMixin, WidgetsBindingObserver {
   int _selectedConversation = 0;
   bool _mobileShowChat = true;
   String _query = '';
@@ -45,6 +45,29 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
   int? _odooQuotationId;
   String _odooOrderCode = 'SO0128';
   _AiQuoteDraft? _lastApprovedDraft;
+
+  // Global guard tránh 2 instance ChatScreen hoặc polling trùng lặp trả lời 2 lần cho cùng 1 tin nhắn
+  static final Set<String> _globalAutoRepliedOaMsgIds = {};
+  static final Set<String> _globalInFlightOaThreads = {};
+  static final Set<String> _globalCheckedQuoteMsgIds = {};
+
+  // Real Zalo OA state (song song với ZaloBridge mockup)
+  List<ZaloOaThread> _realOaThreads = [];
+  final Map<String, List<ZaloBridgeMessage>> _realOaMessages = {};
+  final Map<String, String> _lastThreadFingerprints = {};
+  final Set<String> _initializedOaThreadIds = {};
+  final Set<String> _seenOaMsgIds = {};
+  bool _isLoadingOaThreads = false;
+  bool _isLoadingOaMessages = false;
+  bool _isDraftingAiSuggestion = false;
+  bool _isAutoReplyingOa = false;
+  bool _autoAiReplyOa = true;
+  bool _isPollingOa = false;
+  bool _isAppVisible = true;
+  int _oaPollIntervalSec = 5;
+  int _oaIdlePolls = 0;
+  String? _oaError;
+  Timer? _oaPollTimer;
 
   static const _baseConversations = [
     _Conversation(
@@ -112,12 +135,15 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _zaloMessages = ZaloBridge.instance.loadMessages();
     _isAiThinking = ZaloBridge.instance.isAiThinking();
     _syncZaloDrafts(_zaloMessages);
     if (_zaloMessages.isNotEmpty) {
       _selectedConversation = 0;
     }
+
+    _initRealZaloOa();
 
     _thinkingSub = ZaloBridge.instance.aiThinkingStream.listen((thinking) {
       if (!mounted) return;
@@ -170,7 +196,314 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible =
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
+    if (_isAppVisible == visible) return;
+    _isAppVisible = visible;
+    if (!visible) {
+      _oaPollTimer?.cancel();
+      _oaPollTimer = null;
+    } else if (_realOaThreads.isNotEmpty) {
+      _resetOaPollingBackoff();
+      _loadRealZaloThreads(silent: true);
+    }
+  }
+
+  Future<void> _initRealZaloOa() async {
+    final config = await ZaloOaConfig.load();
+    if (!mounted || config.accessToken.isEmpty) return;
+
+    _resetOaPollingBackoff();
+    await _loadRealZaloThreads();
+  }
+
+  void _resetOaPollingBackoff() {
+    _oaIdlePolls = 0;
+    _oaPollIntervalSec = 5;
+    _scheduleNextOaPoll();
+  }
+
+  void _scheduleNextOaPoll() {
+    _oaPollTimer?.cancel();
+    if (!mounted || !_isAppVisible) return;
+    _oaPollTimer = Timer(Duration(seconds: _oaPollIntervalSec), () async {
+      if (!mounted || !_isAppVisible) return;
+      if (_isPollingOa) {
+        _scheduleNextOaPoll();
+        return;
+      }
+      _isPollingOa = true;
+      try {
+        await _loadRealZaloThreads(silent: true);
+      } finally {
+        _isPollingOa = false;
+        _scheduleNextOaPoll();
+      }
+    });
+  }
+
+  Future<void> _loadRealZaloThreads({bool silent = false}) async {
+    if (!silent) {
+      _resetOaPollingBackoff();
+      setState(() {
+        _isLoadingOaThreads = true;
+        _oaError = null;
+      });
+    }
+    try {
+      final threads = await ZaloOaService.instance.fetchRecentThreads(
+        count: 10,
+      );
+      if (!mounted) return;
+
+      var anyThreadChanged = false;
+      final changedUserIds = <String>{};
+      for (final t in threads) {
+        final fp = '${t.lastTimeText}|${t.lastMessage}';
+        if (_lastThreadFingerprints[t.userId] != fp) {
+          anyThreadChanged = true;
+          changedUserIds.add(t.userId);
+          _lastThreadFingerprints[t.userId] = fp;
+        }
+      }
+
+      setState(() {
+        _realOaThreads = threads;
+        _isLoadingOaThreads = false;
+        _oaError = null;
+      });
+
+      final selected = _selectedConversationItem;
+      final targetThread =
+          selected.realOaThread ??
+          (_realOaThreads.isNotEmpty && _zaloMessages.isEmpty
+              ? _realOaThreads.first
+              : null);
+
+      if (targetThread != null) {
+        final notLoadedYet = !_realOaMessages.containsKey(targetThread.userId);
+        if (!silent ||
+            notLoadedYet ||
+            changedUserIds.contains(targetThread.userId)) {
+          await _loadRealOaMessages(targetThread, silent: true);
+        }
+      }
+
+      if (silent) {
+        if (anyThreadChanged) {
+          _oaIdlePolls = 0;
+          _oaPollIntervalSec = 5;
+        } else {
+          _oaIdlePolls++;
+          if (_oaIdlePolls >= 10) {
+            _oaPollIntervalSec = 30;
+          } else if (_oaIdlePolls >= 6) {
+            _oaPollIntervalSec = 15;
+          } else if (_oaIdlePolls >= 3) {
+            _oaPollIntervalSec = 10;
+          }
+        }
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingOaThreads = false;
+        if (!silent) {
+          _oaError = e.toString().replaceFirst('Exception: ', '');
+        }
+      });
+    }
+  }
+
+  Future<void> _loadRealOaMessages(
+    ZaloOaThread thread, {
+    bool silent = false,
+  }) async {
+    if (!silent) setState(() => _isLoadingOaMessages = true);
+    try {
+      final isFirstInit = !_initializedOaThreadIds.contains(thread.userId);
+      final fetchCount = (!silent || isFirstInit) ? 30 : 10;
+      final fetched = await ZaloOaService.instance.fetchThreadMessages(
+        thread.userId,
+        thread.displayName,
+        count: fetchCount,
+      );
+      if (!mounted) return;
+
+      // Khi polling (10 tin mới nhất), gộp với lịch sử cũ hơn đã tải trước đó để không bị mất tin cũ
+      final prevMsgs = _realOaMessages[thread.userId] ?? const [];
+      final List<ZaloBridgeMessage> msgs;
+      if (fetchCount == 10 && prevMsgs.length > 10) {
+        final fetchedIds = fetched.map((m) => m.id).toSet();
+        final older = prevMsgs
+            .where((m) => !fetchedIds.contains(m.id))
+            .toList();
+        msgs = [...older, ...fetched];
+      } else {
+        msgs = fetched;
+      }
+
+      final hasChanged =
+          prevMsgs.length != msgs.length ||
+          (msgs.isNotEmpty &&
+              (prevMsgs.isEmpty || prevMsgs.last.id != msgs.last.id));
+
+      setState(() {
+        _realOaMessages[thread.userId] = msgs;
+        _isLoadingOaMessages = false;
+      });
+
+      if (isFirstInit) {
+        _initializedOaThreadIds.add(thread.userId);
+        for (final m in msgs) {
+          _seenOaMsgIds.add(m.id);
+        }
+        if (msgs.isNotEmpty) {
+          final lastMsg = msgs.last;
+          final ageMs = lastMsg.timestampMs > 0
+              ? DateTime.now().millisecondsSinceEpoch - lastMsg.timestampMs
+              : 999999999;
+          if (lastMsg.fromZalo && ageMs <= 5 * 60 * 1000) {
+            await _handleIncomingRealOaMessage(thread, lastMsg, msgs);
+          }
+        }
+      } else if (msgs.isNotEmpty) {
+        final newIncoming = msgs
+            .where((m) => m.fromZalo && !_seenOaMsgIds.contains(m.id))
+            .toList();
+        for (final m in msgs) {
+          _seenOaMsgIds.add(m.id);
+        }
+        // Chỉ tự động trả lời nếu tin cuối cùng thật sự là tin khách mới gửi (chưa có OA trả lời sau đó)
+        if (newIncoming.isNotEmpty && msgs.last.fromZalo) {
+          _scrollZaloToBottom();
+          await _handleIncomingRealOaMessage(thread, msgs.last, msgs);
+        }
+      }
+
+      final isCurrentThread =
+          _selectedConversationItem.realOaThread?.userId == thread.userId;
+      if (isCurrentThread && (!silent || hasChanged)) {
+        _scrollZaloToBottom();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoadingOaMessages = false);
+      if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Không tải được tin nhắn Zalo OA: ${e.toString().replaceFirst('Exception: ', '')}',
+            ),
+            backgroundColor: contentTheme.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleIncomingRealOaMessage(
+    ZaloOaThread thread,
+    ZaloBridgeMessage msg,
+    List<ZaloBridgeMessage> history,
+  ) async {
+    final trimmed = msg.text.trim();
+    if (trimmed.isEmpty || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+      return;
+    }
+    if (_globalAutoRepliedOaMsgIds.contains(msg.id) ||
+        _globalInFlightOaThreads.contains(thread.userId)) {
+      return;
+    }
+    _globalAutoRepliedOaMsgIds.add(msg.id);
+
+    // 1. Tự động đọc Odoo + gọi Gemini trả lời khách hàng qua Zalo OA
+    if (_autoAiReplyOa) {
+      _globalInFlightOaThreads.add(thread.userId);
+      setState(() => _isAutoReplyingOa = true);
+      _scrollZaloToBottom();
+      try {
+        debugPrint(
+          '[ChatScreen] Tin Zalo OA mới từ ${thread.displayName} (id=${msg.id}) -> đọc Odoo & gọi Gemini trả lời',
+        );
+        final result = await ZaloAiApiService.instance.processCustomerMessage(
+          customerName: thread.displayName,
+          message: trimmed,
+          history: history,
+        );
+        await ZaloOaService.instance.sendTextMessage(
+          userId: thread.userId,
+          text: result.replyText,
+        );
+        if (!mounted) return;
+        setState(() {
+          final current =
+              List<ZaloBridgeMessage>.from(
+                _realOaMessages[thread.userId] ?? const [],
+              )..add(
+                ZaloBridgeMessage(
+                  id: DateTime.now().microsecondsSinceEpoch.toString(),
+                  senderName: thread.displayName,
+                  text: result.replyText,
+                  time: _nowTime(),
+                  fromZalo: false,
+                  timestampMs: DateTime.now().millisecondsSinceEpoch,
+                ),
+              );
+          _realOaMessages[thread.userId] = current;
+          _isAutoReplyingOa = false;
+        });
+        _scrollZaloToBottom();
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _isAutoReplyingOa = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'AI tự động trả lời Zalo OA lỗi: ${e.toString().replaceFirst('Exception: ', '')}',
+            ),
+            backgroundColor: contentTheme.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } finally {
+        _globalInFlightOaThreads.remove(thread.userId);
+      }
+    }
+
+    // 2. Kiểm tra xem khách có đủ thông tin số lượng + sản phẩm để lập form trình duyệt giá không
+    if (!_globalCheckedQuoteMsgIds.contains(msg.id) &&
+        !_quoteDrafts.containsKey(msg.id)) {
+      _globalCheckedQuoteMsgIds.add(msg.id);
+      _loadingQuoteIds.add(msg.id);
+      try {
+        final proposal = await ZaloAiApiService.instance
+            .extractQuoteForApproval(
+              customerName: thread.displayName,
+              message: trimmed,
+              history: history,
+            );
+        if (!mounted) return;
+        setState(() {
+          _loadingQuoteIds.remove(msg.id);
+          if (proposal != null) {
+            _quoteDrafts[msg.id] = _AiQuoteDraft.fromProposal(proposal);
+          }
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _loadingQuoteIds.remove(msg.id));
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _oaPollTimer?.cancel();
     _zaloSub?.cancel();
     _thinkingSub?.cancel();
     _zaloReplyController.dispose();
@@ -182,41 +515,85 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
   }
 
   List<_Conversation> get _conversations {
-    if (_zaloMessages.isEmpty) return _baseConversations;
+    final list = <_Conversation>[];
 
-    final latest = _zaloMessages.last;
-    final senderName = _zaloMessages
-        .firstWhere((m) => m.fromZalo, orElse: () => latest)
-        .senderName;
-    final parts = senderName.trim().split(RegExp(r'\s+'));
-    final initials = parts.length >= 2
-        ? '${parts.first[0]}${parts.last[0]}'.toUpperCase()
-        : senderName.substring(0, senderName.length >= 2 ? 2 : 1).toUpperCase();
+    for (final thread in _realOaThreads) {
+      list.add(
+        _Conversation(
+          initials: thread.initials,
+          title: thread.displayName,
+          preview: thread.lastMessage,
+          time: thread.lastTimeText,
+          badgeLabel: 'Zalo OA',
+          realOaThread: thread,
+        ),
+      );
+    }
 
-    return [
-      _Conversation(
-        initials: initials,
-        title: senderName,
-        preview: latest.text,
-        time: latest.time,
-        isZalo: true,
-      ),
-      ..._baseConversations,
-    ];
+    if (_zaloMessages.isNotEmpty) {
+      final latest = _zaloMessages.last;
+      final senderName = _zaloMessages
+          .firstWhere((m) => m.fromZalo, orElse: () => latest)
+          .senderName;
+      final parts = senderName.trim().split(RegExp(r'\s+'));
+      final initials = parts.length >= 2
+          ? '${parts.first[0]}${parts.last[0]}'.toUpperCase()
+          : senderName
+                .substring(0, senderName.length >= 2 ? 2 : 1)
+                .toUpperCase();
+
+      list.add(
+        _Conversation(
+          initials: initials,
+          title: senderName,
+          preview: latest.text,
+          time: latest.time,
+          badgeLabel: 'Zalo',
+          isMockZalo: true,
+        ),
+      );
+    }
+
+    list.addAll(_baseConversations);
+    return list;
   }
 
-  bool get _isZaloSelected =>
-      _zaloMessages.isNotEmpty && _selectedConversation == 0;
+  _Conversation get _selectedConversationItem {
+    final list = _conversations;
+    final safeIndex = _selectedConversation.clamp(0, list.length - 1);
+    return list[safeIndex];
+  }
+
+  List<ZaloBridgeMessage> get _activeZaloMessages {
+    final selected = _selectedConversationItem;
+    if (selected.realOaThread != null) {
+      return _realOaMessages[selected.realOaThread!.userId] ?? const [];
+    }
+    return _zaloMessages;
+  }
+
+  bool _isConfirmedMessage(ZaloBridgeMessage m) =>
+      m.kind == 'confirmed' ||
+      (!m.fromZalo &&
+          (m.text.contains('ĐÃ CHỐT ĐƠN (sale)') ||
+              m.text.contains('xác nhận đặt cọc thành công')));
+
+  bool _isApprovedQuoteMessage(ZaloBridgeMessage m) =>
+      m.kind == 'quote_qr' ||
+      (!m.fromZalo &&
+          (m.text.contains('Giám đốc đã duyệt báo giá') ||
+              m.text.contains('COC ')));
 
   _OdooOrderStage get _currentOrderStage {
-    final hasConfirmed = _zaloMessages.any((m) => m.kind == 'confirmed');
+    final msgs = _activeZaloMessages;
+    final hasConfirmed = msgs.any(_isConfirmedMessage);
     if (hasConfirmed) return _OdooOrderStage.sale;
 
-    final hasReceipt = _zaloMessages.any((m) => m.kind == 'receipt');
+    final hasReceipt = msgs.any(_isDepositConfirmationMessage);
     if (hasReceipt) return _OdooOrderStage.verifying;
 
     final hasBooked =
-        _zaloMessages.any((m) => m.kind == 'quote_qr') ||
+        msgs.any(_isApprovedQuoteMessage) ||
         _quoteDrafts.values.any((d) => d.approved);
     if (hasBooked) return _OdooOrderStage.booked;
 
@@ -230,11 +607,53 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
     return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
   }
 
-  void _sendZaloReply() {
+  Future<void> _sendZaloReply() async {
     final text = _zaloReplyController.text.trim();
     if (text.isEmpty) return;
 
-    final customerName = _conversations.first.title;
+    final selected = _selectedConversationItem;
+    final realThread = selected.realOaThread;
+
+    if (realThread != null) {
+      _zaloReplyController.clear();
+      try {
+        await ZaloOaService.instance.sendTextMessage(
+          userId: realThread.userId,
+          text: text,
+        );
+        if (!mounted) return;
+        setState(() {
+          final current =
+              List<ZaloBridgeMessage>.from(
+                _realOaMessages[realThread.userId] ?? const [],
+              )..add(
+                ZaloBridgeMessage(
+                  id: DateTime.now().microsecondsSinceEpoch.toString(),
+                  senderName: realThread.displayName,
+                  text: text,
+                  time: _nowTime(),
+                  fromZalo: false,
+                ),
+              );
+          _realOaMessages[realThread.userId] = current;
+        });
+        _scrollZaloToBottom();
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Gửi tin Zalo OA thất bại: ${e.toString().replaceFirst('Exception: ', '')}',
+            ),
+            backgroundColor: contentTheme.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
+    final customerName = selected.title;
     ZaloBridge.instance.sendMessage(
       ZaloBridgeMessage(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -245,6 +664,37 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
       ),
     );
     _zaloReplyController.clear();
+  }
+
+  Future<void> _draftAiSuggestionForRealOa(ZaloOaThread thread) async {
+    final history = _realOaMessages[thread.userId] ?? const [];
+    if (history.isEmpty) return;
+
+    setState(() => _isDraftingAiSuggestion = true);
+    try {
+      final lastMsg = history.lastWhere(
+        (m) => m.fromZalo,
+        orElse: () => history.last,
+      );
+      final result = await ZaloAiApiService.instance.processCustomerMessage(
+        customerName: thread.displayName,
+        message: lastMsg.text,
+        history: history,
+      );
+      if (!mounted) return;
+      _zaloReplyController.text = result.replyText;
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: contentTheme.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isDraftingAiSuggestion = false);
+    }
   }
 
   @override
@@ -277,21 +727,26 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
   }
 
   Widget _buildChatPanel({VoidCallback? onBack}) {
-    if (_isZaloSelected) {
-      return _buildZaloChatPanel(onBack: onBack);
+    final selected = _selectedConversationItem;
+    if (selected.realOaThread != null || selected.isMockZalo) {
+      return _buildZaloChatPanel(
+        onBack: onBack,
+        realThread: selected.realOaThread,
+      );
     }
 
-    final safeIndex = _selectedConversation.clamp(0, _conversations.length - 1);
     return GenUiChatDrawer(
       embedded: true,
-      title: '${_conversations[safeIndex].title} · Agent',
+      title: '${selected.title} · Agent',
       onBack: onBack,
     );
   }
 
-  Widget _buildZaloChatPanel({VoidCallback? onBack}) {
-    final customerName = _conversations.first.title;
-    final initials = _conversations.first.initials;
+  Widget _buildZaloChatPanel({VoidCallback? onBack, ZaloOaThread? realThread}) {
+    final selected = _selectedConversationItem;
+    final customerName = realThread?.displayName ?? selected.title;
+    final initials = realThread?.initials ?? selected.initials;
+    final messages = _activeZaloMessages;
     final stage = _currentOrderStage;
 
     return Container(
@@ -321,11 +776,17 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
                   backgroundColor: const Color(
                     0xff0088ff,
                   ).withValues(alpha: 0.14),
-                  child: MyText.labelSmall(
-                    initials,
-                    color: const Color(0xff0088ff),
-                    fontWeight: 700,
-                  ),
+                  backgroundImage:
+                      (realThread != null && realThread.avatarUrl.isNotEmpty)
+                      ? NetworkImage(realThread.avatarUrl)
+                      : null,
+                  child: (realThread != null && realThread.avatarUrl.isNotEmpty)
+                      ? null
+                      : MyText.labelSmall(
+                          initials,
+                          color: const Color(0xff0088ff),
+                          fontWeight: 700,
+                        ),
                 ),
                 MySpacing.width(10),
                 Expanded(
@@ -346,7 +807,9 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
                           ),
                           MySpacing.width(5),
                           MyText.labelSmall(
-                            'Zalo OA · Odoo 19 (SO0128)',
+                            realThread != null
+                                ? 'Zalo OA · Odoo (${_resolveActiveOrderInfo().orderCode})'
+                                : 'Zalo Mockup · Odoo (${_resolveActiveOrderInfo().orderCode})',
                             muted: true,
                             fontSize: 11,
                           ),
@@ -355,131 +818,202 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
                     ],
                   ),
                 ),
+                if (realThread != null) ...[
+                  InkWell(
+                    borderRadius: BorderRadius.circular(100),
+                    onTap: () =>
+                        setState(() => _autoAiReplyOa = !_autoAiReplyOa),
+                    child: MyContainer(
+                      padding: MySpacing.xy(10, 5),
+                      borderRadiusAll: 100,
+                      color:
+                          (_autoAiReplyOa
+                                  ? contentTheme.success
+                                  : contentTheme.secondary)
+                              .withValues(alpha: 0.14),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _autoAiReplyOa
+                                ? RemixIcons.robot_2_fill
+                                : RemixIcons.pause_circle_line,
+                            size: 13,
+                            color: _autoAiReplyOa
+                                ? contentTheme.success
+                                : contentTheme.secondary,
+                          ),
+                          MySpacing.width(4),
+                          MyText.labelSmall(
+                            _autoAiReplyOa ? 'AI tự động' : 'AI tạm tắt',
+                            color: _autoAiReplyOa
+                                ? contentTheme.success
+                                : contentTheme.secondary,
+                            fontWeight: 700,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  MySpacing.width(6),
+                ],
                 _buildOrderStageBadge(stage),
                 MySpacing.width(4),
-                IconButton(
-                  tooltip: 'Xóa hội thoại Zalo',
-                  onPressed: ZaloBridge.instance.clearMessages,
-                  icon: Icon(
-                    RemixIcons.delete_bin_line,
-                    size: 18,
-                    color: contentTheme.cardTextMuted,
+                if (realThread != null)
+                  IconButton(
+                    tooltip: 'Tải lại tin nhắn Zalo OA',
+                    onPressed: _isLoadingOaMessages
+                        ? null
+                        : () => _loadRealOaMessages(realThread),
+                    icon: Icon(
+                      RemixIcons.refresh_line,
+                      size: 18,
+                      color: contentTheme.cardTextMuted,
+                    ),
+                  )
+                else
+                  IconButton(
+                    tooltip: 'Xóa hội thoại Zalo',
+                    onPressed: ZaloBridge.instance.clearMessages,
+                    icon: Icon(
+                      RemixIcons.delete_bin_line,
+                      size: 18,
+                      color: contentTheme.cardTextMuted,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
           Divider(height: 1, color: contentTheme.cardBorder),
           Expanded(
-            child: ListView.builder(
-              controller: _zaloScrollController,
-              padding: MySpacing.all(16),
-              itemCount:
-                  _zaloMessages.length +
-                  ((_isAiThinking || _loadingQuoteIds.isNotEmpty) ? 1 : 0),
-              itemBuilder: (context, index) {
-                if (index == _zaloMessages.length) {
-                  return _buildAiThinkingBubble();
-                }
-                final msg = _zaloMessages[index];
-                if (!msg.fromZalo) {
-                  final isDark =
-                      ThemeCustomizer.instance.theme == ThemeMode.dark;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 12, left: 48),
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: Container(
-                        padding: MySpacing.xy(14, 10),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? const Color(0xff2d333d)
-                              : const Color(0xfff1f3f5),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: contentTheme.cardBorder,
-                            width: 0.8,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: isDark ? 0.25 : 0.08,
-                              ),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            MyText.bodySmall(
-                              msg.text,
-                              color: contentTheme.onBackground,
-                              fontSize: 13.5,
-                            ),
-                            MySpacing.height(4),
-                            MyText.labelSmall(
-                              msg.time,
-                              color: contentTheme.cardTextMuted,
-                              fontSize: 10.5,
-                            ),
-                          ],
-                        ),
-                      ),
+            child: _isLoadingOaMessages && messages.isEmpty
+                ? Center(
+                    child: CircularProgressIndicator(
+                      color: contentTheme.primary,
                     ),
-                  );
-                }
+                  )
+                : ListView.builder(
+                    controller: _zaloScrollController,
+                    padding: MySpacing.all(16),
+                    itemCount:
+                        messages.length +
+                        ((_isAiThinking ||
+                                _isAutoReplyingOa ||
+                                _loadingQuoteIds.isNotEmpty)
+                            ? 1
+                            : 0),
+                    itemBuilder: (context, index) {
+                      if (index == messages.length) {
+                        return _buildAiThinkingBubble();
+                      }
+                      final msg = messages[index];
+                      if (!msg.fromZalo) {
+                        final isDark =
+                            ThemeCustomizer.instance.theme == ThemeMode.dark;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12, left: 48),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: Container(
+                              padding: MySpacing.xy(14, 10),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(0xff2d333d)
+                                    : const Color(0xfff1f3f5),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: contentTheme.cardBorder,
+                                  width: 0.8,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(
+                                      alpha: isDark ? 0.25 : 0.08,
+                                    ),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 3),
+                                  ),
+                                ],
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  MyText.bodySmall(
+                                    msg.text,
+                                    color: contentTheme.onBackground,
+                                    fontSize: 13.5,
+                                  ),
+                                  MySpacing.height(4),
+                                  MyText.labelSmall(
+                                    msg.time,
+                                    color: contentTheme.cardTextMuted,
+                                    fontSize: 10.5,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }
 
-                final draft = _quoteDrafts[msg.id];
-                final isReceipt = msg.kind == 'receipt';
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 14, right: 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      MyContainer.bordered(
-                        padding: MySpacing.xy(14, 10),
-                        borderRadiusAll: 12,
-                        color: contentTheme.cardBackground,
+                      final draft = _quoteDrafts[msg.id];
+                      final isReceipt = _isDepositConfirmationMessage(msg);
+                      if (isReceipt &&
+                          msg.kind != 'receipt' &&
+                          !_receiptVerifications.containsKey(msg.id)) {
+                        _receiptVerifications[msg.id] =
+                            _buildManualDepositVerification(
+                              customerName: msg.senderName,
+                              msg: msg,
+                            );
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 14, right: 24),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            MyText.labelSmall(
-                              '${msg.senderName} · Zalo',
-                              color: const Color(0xff0088ff),
-                              fontWeight: 600,
+                            MyContainer.bordered(
+                              padding: MySpacing.xy(14, 10),
+                              borderRadiusAll: 12,
+                              color: contentTheme.cardBackground,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  MyText.labelSmall(
+                                    '${msg.senderName} · Zalo',
+                                    color: const Color(0xff0088ff),
+                                    fontWeight: 600,
+                                  ),
+                                  MySpacing.height(3),
+                                  MyText.bodySmall(msg.text, fontSize: 13.5),
+                                  MySpacing.height(4),
+                                  MyText.labelSmall(
+                                    msg.time,
+                                    muted: true,
+                                    fontSize: 10.5,
+                                  ),
+                                ],
+                              ),
                             ),
-                            MySpacing.height(3),
-                            MyText.bodySmall(msg.text, fontSize: 13.5),
-                            MySpacing.height(4),
-                            MyText.labelSmall(
-                              msg.time,
-                              muted: true,
-                              fontSize: 10.5,
-                            ),
+                            if (draft != null) ...[
+                              MySpacing.height(10),
+                              _buildDirectorApprovalCard(
+                                customerName: msg.senderName,
+                                draft: draft,
+                              ),
+                            ],
+                            if (isReceipt) ...[
+                              MySpacing.height(10),
+                              _buildReceiptVerificationCard(
+                                customerName: msg.senderName,
+                                msg: msg,
+                              ),
+                            ],
                           ],
                         ),
-                      ),
-                      if (draft != null) ...[
-                        MySpacing.height(10),
-                        _buildDirectorApprovalCard(
-                          customerName: msg.senderName,
-                          draft: draft,
-                        ),
-                      ],
-                      if (isReceipt) ...[
-                        MySpacing.height(10),
-                        _buildReceiptVerificationCard(
-                          customerName: msg.senderName,
-                          msg: msg,
-                        ),
-                      ],
-                    ],
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
           Divider(height: 1, color: contentTheme.cardBorder),
           Container(
@@ -487,6 +1021,41 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
             color: contentTheme.cardBackground,
             child: Row(
               children: [
+                if (realThread != null) ...[
+                  OutlinedButton.icon(
+                    onPressed: _isDraftingAiSuggestion
+                        ? null
+                        : () => _draftAiSuggestionForRealOa(realThread),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: contentTheme.primary,
+                      side: BorderSide(
+                        color: contentTheme.primary.withValues(alpha: 0.4),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: _isDraftingAiSuggestion
+                        ? SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: contentTheme.primary,
+                            ),
+                          )
+                        : const Icon(RemixIcons.sparkling_2_line, size: 16),
+                    label: Text(
+                      _isDraftingAiSuggestion ? 'AI...' : 'AI gợi ý',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  MySpacing.width(8),
+                ],
                 Expanded(
                   child: AppInput(
                     controller: _zaloReplyController,
@@ -543,7 +1112,9 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
               ),
               MySpacing.width(8),
               MyText.bodySmall(
-                _loadingQuoteIds.isNotEmpty && !_isAiThinking
+                _isAutoReplyingOa
+                    ? 'PAIA đang đọc Odoo & trả lời Zalo OA...'
+                    : (_loadingQuoteIds.isNotEmpty && !_isAiThinking)
                     ? 'PAIA đang phân tích yêu cầu báo giá...'
                     : 'PAIA đang suy nghĩ trả lời...',
                 muted: true,
@@ -612,7 +1183,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     MyText.bodySmall(
-                      'Trình Giám đốc duyệt giá · SO0128',
+                      'Trình Giám đốc duyệt giá · ${_resolveActiveOrderInfo().orderCode}',
                       fontWeight: 700,
                     ),
                     MyText.labelSmall(
@@ -767,11 +1338,195 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
                         : 'Duyệt & Gửi Báo Giá + VietQR',
                   ),
                 ),
+                if (draft.approved &&
+                    !_activeZaloMessages.any(_isConfirmedMessage))
+                  ElevatedButton.icon(
+                    onPressed: () => _confirmDepositAndCompleteOrder(
+                      customerName,
+                      ZaloBridgeMessage(
+                        id: 'manual_${_odooOrderCode}_${DateTime.now().millisecondsSinceEpoch}',
+                        senderName: customerName,
+                        text: 'Admin/Sếp xác nhận đã nhận tiền cọc',
+                        time: _nowTime(),
+                        fromZalo: true,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: contentTheme.success,
+                      foregroundColor: contentTheme.onSuccess,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(RemixIcons.verified_badge_line, size: 16),
+                    label: const Text('Xác nhận đã nhận cọc & Chốt đơn'),
+                  ),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  bool _isDepositConfirmationMessage(ZaloBridgeMessage msg) {
+    if (msg.kind == 'receipt') return true;
+    if (!msg.fromZalo) return false;
+    final lower = msg.text.toLowerCase();
+    const keywords = [
+      'đã chuyển',
+      'chuyển cọc',
+      'chuyển khoản',
+      'đã ck',
+      'ck rồi',
+      'thanh toán rồi',
+      'đã thanh toán',
+      'gửi tiền rồi',
+      'check xem có chưa',
+      'kiểm tra giúp',
+    ];
+    if (keywords.any(lower.contains)) return true;
+    if (msg.text.trim() == '[image]' &&
+        (_lastApprovedDraft != null ||
+            _activeZaloMessages.any((m) => m.text.contains('COC ')))) {
+      return true;
+    }
+    return false;
+  }
+
+  ({
+    String orderCode,
+    String depositText,
+    String product,
+    int quantity,
+    int unitPrice,
+  })
+  _resolveActiveOrderInfo() {
+    var orderCode = _odooOrderCode;
+    var depositText = '';
+    var product = _lastApprovedDraft?.productController.text.trim() ?? '';
+    var quantity = _lastApprovedDraft?.parsedQuantity ?? 0;
+    var unitPrice = _lastApprovedDraft?.parsedUnitPrice ?? 0;
+
+    if (_lastApprovedDraft != null) {
+      final dep = (_lastApprovedDraft!.computedTotal * 0.3).round();
+      if (dep > 0) depositText = '${_formatVnd(dep)} đ';
+    }
+
+    for (final m in _activeZaloMessages.reversed) {
+      final text = m.text;
+      if (orderCode == 'SO0128' || orderCode.isEmpty) {
+        final cocMatch = RegExp(
+          r'COC\s+(S\d+|SO\d+)',
+          caseSensitive: false,
+        ).firstMatch(text);
+        final donMatch = RegExp(
+          r'đơn hàng\s+(S\d+|SO\d+)',
+          caseSensitive: false,
+        ).firstMatch(text);
+        final found = cocMatch?.group(1) ?? donMatch?.group(1);
+        if (found != null && found.isNotEmpty) {
+          orderCode = found.toUpperCase();
+        }
+      }
+      if (depositText.isEmpty) {
+        final depMatch = RegExp(
+          r'Đặt cọc[^:]*:\s*([\d.,]+\s*đ)',
+          caseSensitive: false,
+        ).firstMatch(text);
+        if (depMatch != null) {
+          depositText = depMatch.group(1)!.trim();
+        }
+      }
+      if (product.isEmpty) {
+        final prodMatch = RegExp(
+          r'Sản phẩm:\s*(.+)',
+          caseSensitive: false,
+        ).firstMatch(text);
+        if (prodMatch != null) {
+          product = prodMatch.group(1)!.trim();
+        }
+      }
+      if (quantity <= 0) {
+        final qtyMatch = RegExp(
+          r'Số lượng:\s*([\d.,]+)',
+          caseSensitive: false,
+        ).firstMatch(text);
+        if (qtyMatch != null) {
+          quantity =
+              int.tryParse(
+                qtyMatch.group(1)!.replaceAll(RegExp(r'[.,]'), ''),
+              ) ??
+              0;
+        }
+      }
+      if (unitPrice <= 0) {
+        final priceMatch = RegExp(
+          r'Đơn giá[^:]*:\s*([\d.,]+)',
+          caseSensitive: false,
+        ).firstMatch(text);
+        if (priceMatch != null) {
+          unitPrice =
+              int.tryParse(
+                priceMatch.group(1)!.replaceAll(RegExp(r'[.,]'), ''),
+              ) ??
+              0;
+        }
+      }
+    }
+
+    return (
+      orderCode: orderCode,
+      depositText: depositText.isNotEmpty ? depositText : 'Theo đơn $orderCode',
+      product: product.isNotEmpty ? product : 'Sản phẩm theo đơn hàng',
+      quantity: quantity > 0 ? quantity : 1,
+      unitPrice: unitPrice > 0 ? unitPrice : 9500,
+    );
+  }
+
+  AiReceiptVerificationResult _buildManualDepositVerification({
+    required String customerName,
+    required ZaloBridgeMessage msg,
+  }) {
+    final info = _resolveActiveOrderInfo();
+    final hasImage = msg.text.trim() == '[image]';
+
+    return AiReceiptVerificationResult(
+      status: 'Chờ kiểm tra TK & Duyệt',
+      confidencePercent: 100,
+      txCode: hasImage ? 'Ảnh CK từ Zalo' : 'Chưa kèm ảnh biên lai',
+      receiverAccount: 'Tài khoản công ty',
+      amountText: info.depositText,
+      transferContent: 'COC ${info.orderCode}',
+      checks: [
+        AiReceiptCheckItem(
+          label: 'Khách hàng',
+          detail: '$customerName báo đã chuyển khoản cọc',
+          passed: true,
+        ),
+        AiReceiptCheckItem(
+          label: 'Số tiền cọc cần đối soát (30%)',
+          detail: info.depositText,
+          passed: true,
+        ),
+        AiReceiptCheckItem(
+          label: 'Nội dung chuyển khoản',
+          detail: 'COC ${info.orderCode}',
+          passed: true,
+        ),
+        AiReceiptCheckItem(
+          label: 'Hướng dẫn duyệt',
+          detail: hasImage
+              ? 'Kiểm tra ảnh khách gửi trên Zalo rồi bấm Duyệt chốt sale'
+              : 'Khách chưa gửi ảnh — Kiểm tra biến động số dư ngân hàng / hỏi Sếp rồi bấm Duyệt chốt sale',
+          passed: true,
+        ),
+      ],
     );
   }
 
@@ -781,8 +1536,10 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
   }) {
     final isVerified =
         _verifiedReceiptIds.contains(msg.id) ||
-        _zaloMessages.any((m) => m.kind == 'confirmed');
+        _activeZaloMessages.any(_isConfirmedMessage);
     final verification = _receiptVerifications[msg.id];
+    final isManualCheck = msg.kind != 'receipt';
+    final info = _resolveActiveOrderInfo();
     if (verification == null) {
       return MyContainer.bordered(
         padding: MySpacing.all(14),
@@ -805,13 +1562,15 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
       );
     }
 
+    final accentColor = isVerified
+        ? contentTheme.success
+        : (isManualCheck ? contentTheme.warning : contentTheme.info);
+
     return MyContainer.bordered(
       padding: MySpacing.all(14),
       borderRadiusAll: 12,
       color: contentTheme.cardBackground,
-      borderColor: isVerified
-          ? contentTheme.success.withValues(alpha: 0.5)
-          : contentTheme.info.withValues(alpha: 0.45),
+      borderColor: accentColor.withValues(alpha: 0.5),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -819,11 +1578,13 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
             children: [
               MyContainer.rounded(
                 paddingAll: 6,
-                color: contentTheme.info.withValues(alpha: 0.14),
+                color: accentColor.withValues(alpha: 0.14),
                 child: Icon(
-                  RemixIcons.scan_2_line,
+                  isManualCheck
+                      ? RemixIcons.bank_card_line
+                      : RemixIcons.scan_2_line,
                   size: 16,
-                  color: contentTheme.info,
+                  color: accentColor,
                 ),
               ),
               MySpacing.width(8),
@@ -832,11 +1593,15 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     MyText.bodySmall(
-                      'Gemini Vision · Đối soát biên lai cọc',
+                      isManualCheck
+                          ? 'Nhắc kiểm tra chuyển khoản · ${info.orderCode}'
+                          : 'Gemini Vision · Đối soát biên lai cọc',
                       fontWeight: 700,
                     ),
                     MyText.labelSmall(
-                      'Độ tin cậy OCR: ${verification.confidencePercent}%  •  Mã GD: ${verification.txCode}',
+                      isManualCheck
+                          ? 'Khách chưa gửi ảnh biên lai • Kiểm tra ngân hàng trước khi duyệt'
+                          : 'Độ tin cậy OCR: ${verification.confidencePercent}%  •  Mã GD: ${verification.txCode}',
                       muted: true,
                     ),
                   ],
@@ -845,11 +1610,10 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
               MyContainer(
                 padding: MySpacing.xy(10, 4),
                 borderRadiusAll: 100,
-                color: (isVerified ? contentTheme.success : contentTheme.info)
-                    .withValues(alpha: 0.16),
+                color: accentColor.withValues(alpha: 0.16),
                 child: MyText.labelSmall(
                   isVerified ? 'Đã chốt sale' : verification.status,
-                  color: isVerified ? contentTheme.success : contentTheme.info,
+                  color: accentColor,
                   fontWeight: 700,
                 ),
               ),
@@ -857,7 +1621,11 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
           ),
           MySpacing.height(10),
           ...verification.checks.map(
-            (check) => _buildCheckRow(check.label, check.detail),
+            (check) => _buildCheckRow(
+              check.label,
+              check.detail,
+              isWarning: isManualCheck && !isVerified,
+            ),
           ),
           MySpacing.height(12),
           Align(
@@ -890,8 +1658,8 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
               ),
               label: Text(
                 isVerified
-                    ? 'Đã xác nhận cọc & Chốt đơn SO0128'
-                    : 'Xác nhận cọc & Chốt đơn (sale)',
+                    ? 'Đã duyệt chốt sale ${info.orderCode}'
+                    : 'Duyệt chốt sale (${info.orderCode})',
               ),
             ),
           ),
@@ -900,15 +1668,21 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
     );
   }
 
-  Widget _buildCheckRow(String label, String value) {
+  Widget _buildCheckRow(String label, String value, {bool isWarning = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            RemixIcons.checkbox_circle_fill,
-            size: 14,
-            color: contentTheme.success,
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(
+              isWarning
+                  ? RemixIcons.information_line
+                  : RemixIcons.checkbox_circle_fill,
+              size: 14,
+              color: isWarning ? contentTheme.warning : contentTheme.success,
+            ),
           ),
           MySpacing.width(6),
           Expanded(child: MyText.labelSmall('$label: $value')),
@@ -958,6 +1732,32 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
     );
   }
 
+  Future<String> _resolveCustomerPhone(ZaloOaThread? realThread) async {
+    for (final msg in _activeZaloMessages.reversed) {
+      if (!msg.fromZalo) continue;
+      final normalized = msg.text.replaceAll(RegExp(r'[\s.\-]'), '');
+      final match = RegExp(r'(?:\+84|0)\d{9,10}').firstMatch(normalized);
+      if (match != null) {
+        return match.group(0)!;
+      }
+    }
+    if (realThread != null) {
+      try {
+        final detail = await ZaloOaService.instance.getUserDetail(
+          realThread.userId,
+        );
+        final shared = detail['shared_info'];
+        if (shared is Map) {
+          final rawPhone = shared['phone']?.toString().trim() ?? '';
+          if (rawPhone.isNotEmpty) return rawPhone;
+        }
+      } catch (_) {
+        // Bỏ qua nếu Zalo OA chưa có thông tin shared_info.phone
+      }
+    }
+    return '';
+  }
+
   Future<void> _approveAndSendQuote(
     String customerName,
     _AiQuoteDraft draft,
@@ -974,13 +1774,20 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
       _lastApprovedDraft = draft;
     });
 
-    // Gọi hàm tạo báo giá trên Odoo
+    // Gọi hàm tạo khách hàng + báo giá trên Odoo
     String orderCode = _odooOrderCode;
+    final realThread = _selectedConversationItem.realOaThread;
     try {
+      final phone = await _resolveCustomerPhone(realThread);
       debugPrint(
-        '[ChatScreen] Bấm Duyệt -> gọi Odoo createQuotation (product=$product, qty=$qty, price=$price)',
+        '[ChatScreen] Bấm Duyệt -> tạo/lấy KH "$customerName" (SĐT: $phone) & createQuotation (product=$product, qty=$qty, price=$price)',
+      );
+      final partnerId = await OdooRpcService.instance.createCustomer(
+        name: customerName,
+        phone: phone,
       );
       final quotation = await OdooRpcService.instance.createQuotation(
+        partnerId: partnerId,
         productName: product,
         quantity: qty.toDouble(),
         unitPrice: price.toDouble(),
@@ -991,7 +1798,9 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Đã tạo báo giá $orderCode trên Odoo!'),
+            content: Text(
+              'Đã tạo báo giá $orderCode cho "$customerName" trên Odoo!',
+            ),
             backgroundColor: contentTheme.success,
             behavior: SnackBarBehavior.floating,
           ),
@@ -1022,6 +1831,31 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
     );
     if (!mounted) return;
 
+    if (realThread != null) {
+      await ZaloOaService.instance.sendTextMessage(
+        userId: realThread.userId,
+        text: replyText,
+      );
+      if (!mounted) return;
+      setState(() {
+        final current =
+            List<ZaloBridgeMessage>.from(
+              _realOaMessages[realThread.userId] ?? const [],
+            )..add(
+              ZaloBridgeMessage(
+                id: DateTime.now().microsecondsSinceEpoch.toString(),
+                senderName: customerName,
+                text: replyText,
+                time: _nowTime(),
+                fromZalo: false,
+                kind: 'quote_qr',
+              ),
+            );
+        _realOaMessages[realThread.userId] = current;
+      });
+      return;
+    }
+
     ZaloBridge.instance.sendMessage(
       ZaloBridgeMessage(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -1043,30 +1877,35 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
     String customerName,
     ZaloBridgeMessage receiptMsg,
   ) async {
-    final txCode = receiptMsg.meta?['txCode']?.toString() ?? 'FT263529918472';
-    final amount = receiptMsg.meta?['amount']?.toString() ?? '1,425,000 đ';
+    final info = _resolveActiveOrderInfo();
+    final txCode = receiptMsg.meta?['txCode']?.toString() ?? 'Xác nhận kế toán';
+    final amount = receiptMsg.meta?['amount']?.toString() ?? info.depositText;
 
     setState(() => _verifiedReceiptIds.add(receiptMsg.id));
 
-    // Khi xác nhận đã chuyển khoản thành công -> Tạo Khách hàng & Tạo SO trên Odoo
-    String orderCode = _odooOrderCode;
-    final draft = _lastApprovedDraft;
-    final product =
-        draft?.productController.text.trim() ?? 'Sản phẩm theo đơn hàng';
-    final quantity = draft?.parsedQuantity ?? 500;
+    // Khi xác nhận đã chuyển khoản thành công -> Tạo/lấy Khách hàng & Chốt đúng mã SO trên Odoo
+    String orderCode = info.orderCode;
+    final product = info.product;
+    final quantity = info.quantity;
+    final realThread = _selectedConversationItem.realOaThread;
     try {
+      final phone = await _resolveCustomerPhone(realThread);
+      final targetQuotationId =
+          _odooQuotationId ??
+          await OdooRpcService.instance.findQuotationIdByName(orderCode);
       debugPrint(
-        '[ChatScreen] Xác nhận cọc -> gọi Odoo createCustomer("$customerName") + createSaleOrder',
+        '[ChatScreen] Xác nhận cọc -> gọi Odoo createCustomer("$customerName", phone="$phone") + createSaleOrder(existingQuotationId=$targetQuotationId, orderCode=$orderCode)',
       );
       final partnerId = await OdooRpcService.instance.createCustomer(
         name: customerName,
+        phone: phone,
       );
       final so = await OdooRpcService.instance.createSaleOrder(
         partnerId: partnerId,
         productName: product,
         quantity: quantity.toDouble(),
-        unitPrice: (draft?.parsedUnitPrice ?? 9500).toDouble(),
-        existingQuotationId: _odooQuotationId,
+        unitPrice: info.unitPrice.toDouble(),
+        existingQuotationId: targetQuotationId,
       );
       orderCode = so.name;
       _odooOrderCode = so.name;
@@ -1106,6 +1945,33 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
         );
     if (!mounted) return;
 
+    if (realThread != null) {
+      await ZaloOaService.instance.sendTextMessage(
+        userId: realThread.userId,
+        text: replyText,
+      );
+      if (!mounted) return;
+      setState(() {
+        final current =
+            List<ZaloBridgeMessage>.from(
+              _realOaMessages[realThread.userId] ?? const [],
+            )..add(
+              ZaloBridgeMessage(
+                id: DateTime.now().microsecondsSinceEpoch.toString(),
+                senderName: customerName,
+                text: replyText,
+                time: _nowTime(),
+                fromZalo: false,
+                kind: 'confirmed',
+                timestampMs: DateTime.now().millisecondsSinceEpoch,
+              ),
+            );
+        _realOaMessages[realThread.userId] = current;
+      });
+      _scrollZaloToBottom();
+      return;
+    }
+
     ZaloBridge.instance.sendMessage(
       ZaloBridgeMessage(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -1141,26 +2007,38 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
           Row(
             children: [
               Expanded(child: MyText.titleMedium('Office', fontWeight: 600)),
-              // IconButton(
-              //   tooltip: 'Tạo hội thoại mới',
-              //   visualDensity: VisualDensity.compact,
-              //   onPressed: () {
-              //     setState(() {
-              //       _selectedConversation = _zaloMessages.isNotEmpty ? 1 : 0;
-              //       _mobileShowChat = true;
-              //     });
-              //     if (Get.isRegistered<GenUiChatController>()) {
-              //       Get.find<GenUiChatController>().clearChat();
-              //     }
-              //   },
-              //   icon: Icon(
-              //     RemixIcons.edit_box_line,
-              //     color: contentTheme.secondary,
-              //     size: 18,
-              //   ),
-              // ),
+              IconButton(
+                tooltip: 'Tải tin nhắn Zalo OA',
+                visualDensity: VisualDensity.compact,
+                onPressed: _isLoadingOaThreads
+                    ? null
+                    : () => _loadRealZaloThreads(),
+                icon: _isLoadingOaThreads
+                    ? SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: contentTheme.primary,
+                        ),
+                      )
+                    : Icon(
+                        RemixIcons.refresh_line,
+                        color: contentTheme.secondary,
+                        size: 18,
+                      ),
+              ),
             ],
           ),
+          if (_oaError != null) ...[
+            MySpacing.height(6),
+            MyText.labelSmall(
+              _oaError!,
+              color: contentTheme.danger,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
           MySpacing.height(8),
           AppInput(
             hintText: 'Tìm phòng',
@@ -1228,26 +2106,40 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
-        onTap: () => setState(() {
-          _selectedConversation = index;
-          _mobileShowChat = true;
-        }),
+        onTap: () {
+          setState(() {
+            _selectedConversation = index;
+            _mobileShowChat = true;
+          });
+          if (conversation.realOaThread != null) {
+            _loadRealOaMessages(conversation.realOaThread!);
+          }
+        },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           child: Row(
             children: [
               CircleAvatar(
                 radius: 15,
-                backgroundColor: conversation.isZalo
+                backgroundColor: conversation.hasZaloBadge
                     ? const Color(0xff0088ff).withValues(alpha: 0.14)
                     : contentTheme.primary.withValues(alpha: 0.14),
-                child: MyText.labelSmall(
-                  conversation.initials,
-                  color: conversation.isZalo
-                      ? const Color(0xff0088ff)
-                      : contentTheme.primary,
-                  fontWeight: 600,
-                ),
+                backgroundImage:
+                    (conversation.realOaThread != null &&
+                        conversation.realOaThread!.avatarUrl.isNotEmpty)
+                    ? NetworkImage(conversation.realOaThread!.avatarUrl)
+                    : null,
+                child:
+                    (conversation.realOaThread != null &&
+                        conversation.realOaThread!.avatarUrl.isNotEmpty)
+                    ? null
+                    : MyText.labelSmall(
+                        conversation.initials,
+                        color: conversation.hasZaloBadge
+                            ? const Color(0xff0088ff)
+                            : contentTheme.primary,
+                        fontWeight: 600,
+                      ),
               ),
               MySpacing.width(10),
               Expanded(
@@ -1264,7 +2156,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (conversation.isZalo) ...[
+                        if (conversation.badgeLabel != null) ...[
                           MySpacing.width(4),
                           MyContainer(
                             padding: MySpacing.xy(5, 1),
@@ -1273,7 +2165,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
                               0xff0088ff,
                             ).withValues(alpha: 0.14),
                             child: MyText.labelSmall(
-                              'Zalo',
+                              conversation.badgeLabel!,
                               fontSize: 9.5,
                               fontWeight: 700,
                               color: const Color(0xff0088ff),
@@ -1311,15 +2203,21 @@ class _Conversation {
   final String title;
   final String preview;
   final String time;
-  final bool isZalo;
+  final String? badgeLabel;
+  final bool isMockZalo;
+  final ZaloOaThread? realOaThread;
 
   const _Conversation({
     required this.initials,
     required this.title,
     required this.preview,
     required this.time,
-    this.isZalo = false,
+    this.badgeLabel,
+    this.isMockZalo = false,
+    this.realOaThread,
   });
+
+  bool get hasZaloBadge => badgeLabel != null;
 }
 
 class _AiQuoteDraft {

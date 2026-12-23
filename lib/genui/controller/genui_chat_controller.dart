@@ -16,10 +16,8 @@ class GenUiChatController extends GetxController {
   bool isLoading = false;
 
   final List<String> quickPrompts = const [
-    'Xem KPI & Biểu đồ',
-    'Danh sách đơn hàng',
-    'Tạo form công việc',
-    'Mở nhanh chức năng',
+    'Xem doanh thu',
+    'Xem đơn hàng gần nhất',
   ];
 
   @override
@@ -34,7 +32,7 @@ class GenUiChatController extends GetxController {
         id: 'welcome',
         isUser: false,
         text:
-            'Xin chào! Mình là GenUI Assistant (${transport.modeLabel}). Bạn muốn xem báo cáo, bảng dữ liệu, tạo biểu mẫu hay mở nhanh chức năng nào?',
+            'Xin chào! Mình là Patsoft AI Assistant (PAIA). Bạn muốn xem doanh thu 12 tháng hay danh sách 10 đơn hàng gần nhất từ Odoo?',
         surface: const GenUiSurfacePayload(
           surfaceId: 'welcome_surface',
           components: [
@@ -42,9 +40,11 @@ class GenUiChatController extends GetxController {
               type: 'quick_actions',
               props: {
                 'actions': [
-                  {'label': 'Xem KPI & Biểu đồ', 'prompt': 'Xem KPI & Biểu đồ'},
-                  {'label': 'Danh sách đơn hàng', 'prompt': 'Danh sách đơn hàng'},
-                  {'label': 'Tạo form công việc', 'prompt': 'Tạo form công việc'},
+                  {'label': 'Xem doanh thu', 'prompt': 'Xem doanh thu'},
+                  {
+                    'label': 'Xem đơn hàng gần nhất',
+                    'prompt': 'Xem đơn hàng gần nhất',
+                  },
                 ],
               },
             ),

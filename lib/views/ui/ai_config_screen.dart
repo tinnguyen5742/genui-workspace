@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_core/helper/services/odoo_rpc_service.dart';
+import 'package:flutter_core/helper/services/zalo_oa_service.dart';
 import 'package:flutter_core/helper/theme/app_notifier.dart';
 import 'package:flutter_core/helper/utils/my_shadow.dart';
 import 'package:flutter_core/helper/utils/ui_mixins.dart';
@@ -48,14 +49,27 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
   );
   final _odooModelController = TextEditingController(text: 'res.partner');
 
+  final _zaloAppIdController = TextEditingController();
+  final _zaloAppSecretController = TextEditingController();
+  final _zaloAccessTokenController = TextEditingController();
+  final _zaloRefreshTokenController = TextEditingController();
+  final _zaloOaSecretController = TextEditingController();
+
   bool _hideApiKey = true;
   bool _hideOdooApiKey = true;
+  bool _hideZaloAppSecret = true;
+  bool _hideZaloAccessToken = true;
+  bool _hideZaloRefreshToken = true;
+  bool _hideZaloOaSecret = true;
   bool _enableOdoo = true;
+  bool _enableZaloOa = false;
   bool _enableGenUi = true;
   bool _enableMemory = true;
   bool _isSaving = false;
   bool _isTestingOdoo = false;
   bool _isLoadingCompanies = false;
+  bool _isTestingZalo = false;
+  bool _isRefreshingZalo = false;
   double _temperature = 0.7;
   String _selectedModel = 'Gemini 3.5 Flash Lite';
   String _responseLanguage = 'Tiếng Việt';
@@ -95,6 +109,11 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
     _odooUidController.dispose();
     _odooApiKeyController.dispose();
     _odooModelController.dispose();
+    _zaloAppIdController.dispose();
+    _zaloAppSecretController.dispose();
+    _zaloAccessTokenController.dispose();
+    _zaloRefreshTokenController.dispose();
+    _zaloOaSecretController.dispose();
     super.dispose();
   }
 
@@ -147,6 +166,15 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
             OdooCompany(id: _selectedCompanyId!, name: _selectedCompanyName),
           ];
         }
+
+        _enableZaloOa = data['enableZaloOa'] as bool? ?? false;
+        _zaloAppIdController.text = data['zaloAppId'] as String? ?? '';
+        _zaloAppSecretController.text = data['zaloAppSecret'] as String? ?? '';
+        _zaloAccessTokenController.text =
+            data['zaloAccessToken'] as String? ?? '';
+        _zaloRefreshTokenController.text =
+            data['zaloRefreshToken'] as String? ?? '';
+        _zaloOaSecretController.text = data['zaloOaSecret'] as String? ?? '';
       });
     } catch (_) {
       // Keep default values if stored JSON is malformed.
@@ -173,6 +201,12 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
       'odooCompanyId': _selectedCompanyId,
       'odooCompanyName': _selectedCompanyName,
       'enableOdoo': _enableOdoo,
+      'enableZaloOa': _enableZaloOa,
+      'zaloAppId': _zaloAppIdController.text.trim(),
+      'zaloAppSecret': _zaloAppSecretController.text.trim(),
+      'zaloAccessToken': _zaloAccessTokenController.text.trim(),
+      'zaloRefreshToken': _zaloRefreshTokenController.text.trim(),
+      'zaloOaSecret': _zaloOaSecretController.text.trim(),
     };
     await prefs.setString(_storageKey, jsonEncode(payload));
     debugPrint(
@@ -238,6 +272,47 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
     }
   }
 
+  Future<void> _testZaloConnection() async {
+    setState(() => _isTestingZalo = true);
+    try {
+      await _persistConfig();
+      final info = await ZaloOaService.instance.getOaInfo();
+      if (!mounted) return;
+      final oaName = info['name']?.toString() ?? 'Zalo OA';
+      _showToast('Kết nối thành công: $oaName!', contentTheme.success);
+    } catch (e) {
+      if (!mounted) return;
+      _showToast(
+        'Lỗi kết nối Zalo OA: ${e.toString().replaceFirst('Exception: ', '')}',
+        contentTheme.danger,
+      );
+    } finally {
+      if (mounted) setState(() => _isTestingZalo = false);
+    }
+  }
+
+  Future<void> _refreshZaloToken() async {
+    setState(() => _isRefreshingZalo = true);
+    try {
+      await _persistConfig();
+      final tokens = await ZaloOaService.instance.refreshAccessToken();
+      if (!mounted) return;
+      setState(() {
+        _zaloAccessTokenController.text = tokens.accessToken;
+        _zaloRefreshTokenController.text = tokens.refreshToken;
+      });
+      _showToast('Đã gia hạn OA Access Token mới!', contentTheme.success);
+    } catch (e) {
+      if (!mounted) return;
+      _showToast(
+        e.toString().replaceFirst('Exception: ', ''),
+        contentTheme.danger,
+      );
+    } finally {
+      if (mounted) setState(() => _isRefreshingZalo = false);
+    }
+  }
+
   void _resetDefaults() {
     setState(() {
       _apiKeyController.clear();
@@ -260,6 +335,12 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
       _selectedCompanyName = '';
       _companies = [];
       _enableOdoo = true;
+      _enableZaloOa = false;
+      _zaloAppIdController.clear();
+      _zaloAppSecretController.clear();
+      _zaloAccessTokenController.clear();
+      _zaloRefreshTokenController.clear();
+      _zaloOaSecretController.clear();
     });
   }
 
@@ -348,6 +429,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
               MyFlexItem(sizes: 'lg-7', child: _buildAiCard()),
               MyFlexItem(sizes: 'lg-5', child: _buildParametersCard()),
               MyFlexItem(sizes: 'lg-12', child: _buildOdooCard()),
+              MyFlexItem(sizes: 'lg-12', child: _buildZaloOaCard()),
             ],
           ),
         ],
@@ -787,6 +869,234 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
           ],
         ),
       ],
+    );
+  }
+
+  Widget _buildZaloOaCard() {
+    return MyCard(
+      shadow: MyShadow(elevation: 0.4),
+      borderRadiusAll: 12,
+      paddingAll: 20,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  MyText.titleMedium('Cấu hình Zalo OA', fontWeight: 600),
+                  MySpacing.height(4),
+                  MyText.bodySmall(
+                    'Thông số kết nối Zalo Official Account thật (App ID, Secret Key, OA Access Token & Refresh Token).',
+                    muted: true,
+                  ),
+                ],
+              ),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _isRefreshingZalo ? null : _refreshZaloToken,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: contentTheme.cardText,
+                      side: BorderSide(color: contentTheme.cardBorder),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: _isRefreshingZalo
+                        ? SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: contentTheme.primary,
+                            ),
+                          )
+                        : const Icon(RemixIcons.refresh_line, size: 16),
+                    label: Text(
+                      _isRefreshingZalo ? 'Đang gia hạn...' : 'Gia hạn Token',
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _isTestingZalo ? null : _testZaloConnection,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xff0088ff),
+                      side: BorderSide(
+                        color: const Color(0xff0088ff).withValues(alpha: 0.5),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: _isTestingZalo
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Color(0xff0088ff),
+                            ),
+                          )
+                        : const Icon(RemixIcons.plug_line, size: 16),
+                    label: Text(
+                      _isTestingZalo ? 'Đang kiểm tra...' : 'Kiểm tra kết nối',
+                    ),
+                  ),
+                  Switch(
+                    value: _enableZaloOa,
+                    activeThumbColor: const Color(0xff0088ff),
+                    onChanged: (val) => setState(() => _enableZaloOa = val),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          MySpacing.height(18),
+          MyFlex(
+            contentPadding: false,
+            children: [
+              MyFlexItem(
+                sizes: 'lg-4 md-6',
+                child: AppInput(
+                  controller: _zaloAppIdController,
+                  label: 'App ID',
+                  hintText: 'Ví dụ: 2750941391123114102',
+                  keyboardType: TextInputType.number,
+                  prefixIcon: Icon(
+                    RemixIcons.apps_2_line,
+                    size: 17,
+                    color: contentTheme.cardTextMuted,
+                  ),
+                ),
+              ),
+              MyFlexItem(
+                sizes: 'lg-4 md-6',
+                child: AppInput(
+                  controller: _zaloAppSecretController,
+                  label: 'App Secret Key',
+                  hintText: 'Nhập App Secret Key',
+                  obscureText: _hideZaloAppSecret,
+                  prefixIcon: Icon(
+                    RemixIcons.shield_keyhole_line,
+                    size: 17,
+                    color: contentTheme.cardTextMuted,
+                  ),
+                  suffixIcon: IconButton(
+                    tooltip: _hideZaloAppSecret ? 'Hiện' : 'Ẩn',
+                    onPressed: () => setState(
+                      () => _hideZaloAppSecret = !_hideZaloAppSecret,
+                    ),
+                    icon: Icon(
+                      _hideZaloAppSecret
+                          ? RemixIcons.eye_line
+                          : RemixIcons.eye_off_line,
+                      size: 17,
+                      color: contentTheme.cardTextMuted,
+                    ),
+                  ),
+                ),
+              ),
+              MyFlexItem(
+                sizes: 'lg-4 md-12',
+                child: AppInput(
+                  controller: _zaloOaSecretController,
+                  label: 'OA Secret Key (Webhook)',
+                  hintText: 'Tùy chọn (dùng xác thực Webhook)',
+                  obscureText: _hideZaloOaSecret,
+                  prefixIcon: Icon(
+                    RemixIcons.lock_password_line,
+                    size: 17,
+                    color: contentTheme.cardTextMuted,
+                  ),
+                  suffixIcon: IconButton(
+                    tooltip: _hideZaloOaSecret ? 'Hiện' : 'Ẩn',
+                    onPressed: () => setState(
+                      () => _hideZaloOaSecret = !_hideZaloOaSecret,
+                    ),
+                    icon: Icon(
+                      _hideZaloOaSecret
+                          ? RemixIcons.eye_line
+                          : RemixIcons.eye_off_line,
+                      size: 17,
+                      color: contentTheme.cardTextMuted,
+                    ),
+                  ),
+                ),
+              ),
+              MyFlexItem(
+                sizes: 'lg-6 md-6',
+                child: AppInput(
+                  controller: _zaloAccessTokenController,
+                  label: 'OA Access Token (hiệu lực ~25 giờ)',
+                  hintText: 'Dán OA Access Token từ API Explorer',
+                  obscureText: _hideZaloAccessToken,
+                  prefixIcon: Icon(
+                    RemixIcons.key_2_line,
+                    size: 17,
+                    color: contentTheme.cardTextMuted,
+                  ),
+                  suffixIcon: IconButton(
+                    tooltip: _hideZaloAccessToken ? 'Hiện' : 'Ẩn',
+                    onPressed: () => setState(
+                      () => _hideZaloAccessToken = !_hideZaloAccessToken,
+                    ),
+                    icon: Icon(
+                      _hideZaloAccessToken
+                          ? RemixIcons.eye_line
+                          : RemixIcons.eye_off_line,
+                      size: 17,
+                      color: contentTheme.cardTextMuted,
+                    ),
+                  ),
+                ),
+              ),
+              MyFlexItem(
+                sizes: 'lg-6 md-6',
+                child: AppInput(
+                  controller: _zaloRefreshTokenController,
+                  label: 'Refresh Token (hiệu lực ~3 tháng)',
+                  hintText: 'Dán Refresh Token để tự động gia hạn',
+                  obscureText: _hideZaloRefreshToken,
+                  prefixIcon: Icon(
+                    RemixIcons.restart_line,
+                    size: 17,
+                    color: contentTheme.cardTextMuted,
+                  ),
+                  suffixIcon: IconButton(
+                    tooltip: _hideZaloRefreshToken ? 'Hiện' : 'Ẩn',
+                    onPressed: () => setState(
+                      () => _hideZaloRefreshToken = !_hideZaloRefreshToken,
+                    ),
+                    icon: Icon(
+                      _hideZaloRefreshToken
+                          ? RemixIcons.eye_line
+                          : RemixIcons.eye_off_line,
+                      size: 17,
+                      color: contentTheme.cardTextMuted,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

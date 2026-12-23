@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_core/genui/models/genui_models.dart';
+import 'package:flutter_core/helper/services/odoo_rpc_service.dart';
 
 class GenUiTransportResponse {
   final String text;
@@ -92,106 +93,220 @@ class MockGenUiTransport implements GenUiTransport {
 
     final q = prompt.toLowerCase();
 
-    // 2. Kịch bản KPI & Biểu đồ
+    // 2. Kịch bản Xem doanh thu 12 tháng từ Odoo
     if (q.contains('kpi') ||
         q.contains('doanh thu') ||
         q.contains('biểu đồ') ||
         q.contains('thống kê') ||
         q.contains('báo cáo')) {
-      return GenUiTransportResponse(
-        text:
-            'Dưới đây là tổng hợp KPI và biểu đồ doanh thu tuần vừa qua được dựng bằng GenUI:',
-        surface: GenUiSurfacePayload(
-          surfaceId: 'kpi_chart_${DateTime.now().millisecondsSinceEpoch}',
-          components: const [
-            GenUiComponentNode(
-              type: 'kpi_grid',
-              props: {
-                'items': [
-                  {
-                    'label': 'Doanh thu tháng',
-                    'value': '1.28 tỷ',
-                    'delta': '+14.2%',
-                    'positive': true,
-                  },
-                  {
-                    'label': 'Đơn hoàn thành',
-                    'value': '342',
-                    'delta': '+8.5%',
-                    'positive': true,
-                  },
-                  {
-                    'label': 'Tỷ lệ lỗi',
-                    'value': '1.2%',
-                    'delta': '-0.4%',
-                    'positive': true,
-                  },
-                  {
-                    'label': 'Khách hàng mới',
-                    'value': '58',
-                    'delta': '+12%',
-                    'positive': true,
-                  },
-                ],
-              },
-            ),
-            GenUiComponentNode(
-              type: 'bar_chart',
-              props: {
-                'title': 'Sản lượng theo ngày (Triệu VNĐ)',
-                'points': [
-                  {'x': 'T2', 'y': 145},
-                  {'x': 'T3', 'y': 190},
-                  {'x': 'T4', 'y': 168},
-                  {'x': 'T5', 'y': 230},
-                  {'x': 'T6', 'y': 265},
-                  {'x': 'T7', 'y': 210},
-                ],
-              },
-            ),
-          ],
-        ),
-      );
+      try {
+        final summary = await OdooRpcService.instance.fetchDashboardSummary();
+        final monthlyTotals = List<double>.filled(12, 0);
+        double totalRevenue = 0;
+        int confirmedCount = 0;
+        double confirmedRevenue = 0;
+
+        for (final order in summary.orders) {
+          totalRevenue += order.amountTotal;
+          if (order.state == 'sale' || order.state == 'done') {
+            confirmedCount++;
+            confirmedRevenue += order.amountTotal;
+          }
+          final dt = DateTime.tryParse(order.dateOrder.replaceFirst(' ', 'T'));
+          if (dt != null && dt.month >= 1 && dt.month <= 12) {
+            monthlyTotals[dt.month - 1] += order.amountTotal / 1000000.0;
+          }
+        }
+
+        String formatMillion(double v) {
+          if (v >= 1000000000) {
+            return '${(v / 1000000000).toStringAsFixed(2)} tỷ';
+          }
+          return '${(v / 1000000).toStringAsFixed(1)} tr';
+        }
+
+        final points = List.generate(
+          12,
+          (i) => {
+            'x': 'T${i + 1}',
+            'y': double.parse(monthlyTotals[i].toStringAsFixed(1)),
+          },
+        );
+
+        return GenUiTransportResponse(
+          text:
+              'Dữ liệu doanh thu 12 tháng mới nhất được lấy trực tiếp từ Odoo (${summary.orders.length} đơn hàng):',
+          surface: GenUiSurfacePayload(
+            surfaceId: 'kpi_chart_${DateTime.now().millisecondsSinceEpoch}',
+            components: [
+              GenUiComponentNode(
+                type: 'kpi_grid',
+                props: {
+                  'items': [
+                    {
+                      'label': 'Tổng doanh thu',
+                      'value': formatMillion(totalRevenue),
+                      'delta': '${summary.orders.length} đơn',
+                      'positive': true,
+                    },
+                    {
+                      'label': 'Đã chốt (sale)',
+                      'value': formatMillion(confirmedRevenue),
+                      'delta': '$confirmedCount đơn',
+                      'positive': true,
+                    },
+                    {
+                      'label': 'Khách hàng',
+                      'value': '${summary.customerCount}',
+                      'delta': 'Odoo',
+                      'positive': true,
+                    },
+                    {
+                      'label': 'Sản phẩm',
+                      'value': '${summary.productCount}',
+                      'delta': 'Odoo',
+                      'positive': true,
+                    },
+                  ],
+                },
+              ),
+              GenUiComponentNode(
+                type: 'bar_chart',
+                props: {
+                  'title': 'Doanh thu 12 tháng từ Odoo (Triệu VNĐ)',
+                  'points': points,
+                },
+              ),
+              const GenUiComponentNode(
+                type: 'quick_actions',
+                props: {
+                  'title': 'Thao tác tiếp theo',
+                  'actions': [
+                    {
+                      'label': 'Xem đơn hàng gần nhất',
+                      'prompt': 'Xem đơn hàng gần nhất',
+                    },
+                    {'label': 'Mở Dashboard', 'route': '/dashboard'},
+                  ],
+                },
+              ),
+            ],
+          ),
+        );
+      } catch (e) {
+        return GenUiTransportResponse(
+          text: 'Không lấy được dữ liệu doanh thu từ Odoo.',
+          surface: GenUiSurfacePayload(
+            surfaceId: 'odoo_err_${DateTime.now().millisecondsSinceEpoch}',
+            components: [
+              GenUiComponentNode(
+                type: 'info_banner',
+                props: {
+                  'variant': 'warning',
+                  'title': 'Lỗi kết nối Odoo',
+                  'message': e.toString().replaceFirst('Exception: ', ''),
+                },
+              ),
+            ],
+          ),
+        );
+      }
     }
 
-    // 3. Kịch bản Bảng dữ liệu (Data Table)
+    // 3. Kịch bản Xem 10 đơn hàng gần nhất từ Odoo
     if (q.contains('đơn hàng') ||
+        q.contains('gần nhất') ||
         q.contains('danh sách') ||
         q.contains('bảng') ||
-        q.contains('table') ||
-        q.contains('nhân viên')) {
-      return GenUiTransportResponse(
-        text:
-            'Mình đã tổng hợp danh sách đơn hàng gần nhất dưới dạng bảng động:',
-        surface: GenUiSurfacePayload(
-          surfaceId: 'table_${DateTime.now().millisecondsSinceEpoch}',
-          components: const [
-            GenUiComponentNode(
-              type: 'data_table',
-              props: {
-                'title': 'Đơn hàng cần xử lý hôm nay',
-                'columns': ['Mã đơn', 'Khách hàng', 'Giá trị', 'Trạng thái'],
-                'rows': [
-                  ['ORD-1024', 'Bao bì Minh Anh', '45.2M', 'Hoàn thành'],
-                  ['ORD-1025', 'Thực phẩm An Phát', '78.0M', 'Đang giao'],
-                  ['ORD-1026', 'Siêu thị EcoMart', '31.5M', 'Chờ duyệt'],
-                  ['ORD-1027', 'Vận tải Phương Nam', '62.8M', 'Hoàn thành'],
-                ],
-              },
-            ),
-            GenUiComponentNode(
-              type: 'quick_actions',
-              props: {
-                'title': 'Thao tác nhanh',
-                'actions': [
-                  {'label': 'Xem Biểu đồ', 'prompt': 'Xem KPI & Biểu đồ'},
-                  {'label': 'Mở Table Screen', 'route': '/components/table'},
-                ],
-              },
-            ),
-          ],
-        ),
-      );
+        q.contains('table')) {
+      try {
+        final orders = await OdooRpcService.instance.fetchRecentOrders(
+          limit: 10,
+        );
+
+        String formatMoney(double v) {
+          final rounded = v.round().toString();
+          final buf = StringBuffer();
+          for (var i = 0; i < rounded.length; i++) {
+            final rev = rounded.length - i;
+            buf.write(rounded[i]);
+            if (rev > 1 && rev % 3 == 1) buf.write(',');
+          }
+          return '$buf đ';
+        }
+
+        String stateLabel(String s) => switch (s) {
+          'sale' => 'Đã chốt (sale)',
+          'done' => 'Hoàn thành',
+          'sent' => 'Đã gửi BG',
+          'cancel' => 'Đã hủy',
+          _ => 'Báo giá (draft)',
+        };
+
+        final rows = orders.map((o) {
+          final dateStr = o.dateOrder.length >= 10
+              ? o.dateOrder.substring(0, 10)
+              : o.dateOrder;
+          return [
+            o.name,
+            o.partnerName.isNotEmpty ? o.partnerName : 'Khách lẻ',
+            dateStr,
+            formatMoney(o.amountTotal),
+            stateLabel(o.state),
+          ];
+        }).toList();
+
+        return GenUiTransportResponse(
+          text:
+              'Đây là ${orders.length} đơn hàng gần nhất được lấy trực tiếp từ Odoo:',
+          surface: GenUiSurfacePayload(
+            surfaceId: 'table_${DateTime.now().millisecondsSinceEpoch}',
+            components: [
+              GenUiComponentNode(
+                type: 'data_table',
+                props: {
+                  'title': '10 đơn hàng gần nhất (Odoo)',
+                  'columns': [
+                    'Mã đơn',
+                    'Khách hàng',
+                    'Ngày đặt',
+                    'Giá trị',
+                    'Trạng thái',
+                  ],
+                  'rows': rows,
+                },
+              ),
+              const GenUiComponentNode(
+                type: 'quick_actions',
+                props: {
+                  'title': 'Thao tác nhanh',
+                  'actions': [
+                    {'label': 'Xem doanh thu', 'prompt': 'Xem doanh thu'},
+                    {'label': 'Mở Khách hàng', 'route': '/customers'},
+                  ],
+                },
+              ),
+            ],
+          ),
+        );
+      } catch (e) {
+        return GenUiTransportResponse(
+          text: 'Không lấy được danh sách đơn hàng từ Odoo.',
+          surface: GenUiSurfacePayload(
+            surfaceId: 'odoo_err_${DateTime.now().millisecondsSinceEpoch}',
+            components: [
+              GenUiComponentNode(
+                type: 'info_banner',
+                props: {
+                  'variant': 'warning',
+                  'title': 'Lỗi kết nối Odoo',
+                  'message': e.toString().replaceFirst('Exception: ', ''),
+                },
+              ),
+            ],
+          ),
+        );
+      }
     }
 
     // 4. Kịch bản Form tương tác động
@@ -286,12 +401,13 @@ class MockGenUiTransport implements GenUiTransport {
           const GenUiComponentNode(
             type: 'quick_actions',
             props: {
-              'title': 'Thử ngay các mẫu GenUI',
+              'title': 'Thử ngay các chức năng PAIA',
               'actions': [
-                {'label': 'Xem KPI & Biểu đồ', 'prompt': 'Xem KPI & Biểu đồ'},
-                {'label': 'Danh sách đơn hàng', 'prompt': 'Danh sách đơn hàng'},
-                {'label': 'Tạo form công việc', 'prompt': 'Tạo form công việc'},
-                {'label': 'Mở nhanh chức năng', 'prompt': 'Mở nhanh chức năng'},
+                {'label': 'Xem doanh thu', 'prompt': 'Xem doanh thu'},
+                {
+                  'label': 'Xem đơn hàng gần nhất',
+                  'prompt': 'Xem đơn hàng gần nhất',
+                },
               ],
             },
           ),
