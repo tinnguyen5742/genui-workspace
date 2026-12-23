@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter_core/helper/services/gemini_api_service.dart';
+import 'package:flutter_core/helper/services/zalo_bridge.dart';
+
 /// Service gọi API xử lý AI cho luồng Zalo OA ↔ Chat nội bộ.
 ///
 /// Hiện tại toàn bộ các hàm đang trả về dữ liệu giả lập (mock).
@@ -16,67 +19,105 @@ class ZaloAiApiService {
     defaultValue: 'https://api.example.com/v1',
   );
 
-  /// Gửi tin nhắn của khách hàng từ Zalo lên AI để sinh câu trả lời tư vấn / deal giá.
-  /// Endpoint dự kiến: POST /ai/zalo/reply
+  /// Gửi tin nhắn + lịch sử chat từ Zalo lên Gemini API (đọc Key, Context, Model từ /settings).
   Future<AiReplyResult> processCustomerMessage({
     required String customerName,
     required String message,
+    required List<ZaloBridgeMessage> history,
   }) async {
-    await Future.delayed(const Duration(milliseconds: 550));
-    final lower = message.toLowerCase();
-
-    // Khách xác nhận gửi Giám đốc duyệt -> chuyển sang luồng trình duyệt ở /chat
-    if (lower.contains('duyệt') || lower.contains('ok em')) {
-      return const AiReplyResult(
-        replyText:
-            'Dạ em đã tạo phiếu đề xuất mã SO0128 và chuyển Giám đốc xem duyệt rồi ạ. Ngay khi sếp duyệt xong em sẽ gửi Báo giá chính thức & mã QR đặt cọc cho anh Tư liền ạ!',
-        shouldPresentApproval: true,
-        orderCode: 'SO0128',
-      );
-    }
-
-    // Khách trả giá (chứa số giá hoặc từ khóa deal)
-    if (lower.contains('28') ||
-        lower.contains('chốt') ||
-        lower.contains('giảm') ||
-        lower.contains('bớt')) {
-      return const AiReplyResult(
-        replyText:
-            'Dạ cá Ao 07 đợt này thịt trắng, đồng size 0.8–1 kg rất đẹp anh Tư ạ. Mức 28.300 đ/kg (tổng 84.900.000 đ cho 3.000 kg, cân tại ao lúc 15:00 ngày mai) hơi vượt mức tự chủ của em một chút, anh xác nhận giúp em để em trình Giám đốc duyệt ngoại lệ ngay nhé!',
-      );
-    }
-
-    // Khách hỏi giá lần đầu
-    return const AiReplyResult(
-      replyText:
-          'Dạ em chào anh Tư ạ! Trại cá Cửu Long hiện có Cá tra thương phẩm size 0.8–1.0 kg/con tại Ao 07 (tồn 18.500 kg), đủ 3 tấn cân chiều mai ạ.\n'
-          '• Giá niêm yết hôm nay: 29.500 đ/kg (cân tại ao).\n'
-          '• Dự kiến 3.000 kg: 88.500.000 đ.\n'
-          'Anh lấy 3 tấn muốn chốt ở mức giá và khung giờ qua ao mấy giờ để em kiểm tra ưu đãi hỗ trợ anh ạ?',
+    final replyText = await GeminiApiService.instance.generateZaloReply(
+      customerName: customerName,
+      history: history,
     );
+    return AiReplyResult(replyText: replyText);
   }
 
-  /// Gửi yêu cầu để AI trích xuất dữ liệu tạo Form Trình Duyệt Giá từ tin nhắn Zalo.
-  /// Endpoint dự kiến: POST /ai/zalo/quote-proposal
-  Future<AiQuoteProposal> extractQuoteForApproval({
+  /// Nhờ Gemini trích xuất dữ liệu tạo Form Báo Giá từ đoạn hội thoại Zalo thực tế.
+  Future<AiQuoteProposal?> extractQuoteForApproval({
     required String customerName,
     required String message,
+    required List<ZaloBridgeMessage> history,
   }) async {
-    await Future.delayed(const Duration(milliseconds: 250));
-    final qtyMatch = RegExp(r'(\d[\d.,]*)').firstMatch(message);
+    try {
+      final extracted = await GeminiApiService.instance.extractQuoteJson(
+        history: history,
+      );
+      if (extracted != null) {
+        final hasQuantity = extracted['hasQuantity'] == true;
+        final shouldCreate = extracted['shouldCreateQuote'] == true;
+        if (!hasQuantity || !shouldCreate) return null;
+
+        final product = (extracted['product'] as String?)?.trim();
+        final qty = (extracted['quantity'] as num?)?.toInt() ?? 0;
+        if (qty <= 0) return null;
+
+        final unitPrice = (extracted['unitPrice'] as num?)?.toInt() ?? 0;
+        final listedPrice =
+            (extracted['listedPrice'] as num?)?.toInt() ?? unitPrice;
+        final effectiveUnitPrice = unitPrice > 0 ? unitPrice : listedPrice;
+        final effectiveListed = listedPrice > 0
+            ? listedPrice
+            : effectiveUnitPrice;
+
+        return AiQuoteProposal(
+          orderCode: 'SO0128',
+          product: (product != null && product.isNotEmpty)
+              ? product
+              : 'Sản phẩm theo yêu cầu khách hàng',
+          pondNote: 'Trích xuất tự động từ Gemini AI',
+          quantity: qty,
+          listedPrice: effectiveListed,
+          floorPrice: (effectiveListed * 0.92).round(),
+          dealPrice: effectiveUnitPrice,
+          leadTime: '3 - 5 ngày làm việc',
+        );
+      }
+    } catch (_) {
+      // Fallback sang phân tích từ khóa nếu chưa cấu hình API key hoặc lỗi JSON.
+    }
+
+    // Fallback an toàn: không bao giờ lấy số tiền (có đ / vnd) làm số lượng.
+    final fullText = history
+        .where((m) => m.fromZalo)
+        .map((m) => m.text)
+        .join(' ');
+    final cleanedForQty = fullText.replaceAll(
+      RegExp(r'\d[\d.,]*\s*(?:đ|vnđ|vnd|k)\b', caseSensitive: false),
+      '',
+    );
+    final qtyMatch = RegExp(r'\b(\d[\d.,]*)\b').firstMatch(cleanedForQty);
     final rawQty = qtyMatch?.group(1)?.replaceAll(RegExp(r'[.,]'), '');
-    final parsed = int.tryParse(rawQty ?? '');
-    final qty = (parsed != null && parsed >= 100) ? parsed : 3000;
+    final qty = int.tryParse(rawQty ?? '');
+    if (qty == null || qty <= 0) return null;
+
+    final priceMatch = RegExp(
+      r'(\d[\d.,]*)\s*(?:đ|vnđ|vnd)\b',
+      caseSensitive: false,
+    ).firstMatch(message);
+    final rawPrice = priceMatch?.group(1)?.replaceAll(RegExp(r'[.,]'), '');
+    final parsedPrice = int.tryParse(rawPrice ?? '') ?? 58000;
 
     return AiQuoteProposal(
       orderCode: 'SO0128',
-      product: 'Cá tra thương phẩm size 0.8–1.0 kg/con (Ao 07)',
-      pondNote: 'Ao 07 · Tồn 18,500 kg',
+      product: history
+          .firstWhere(
+            (m) => m.fromZalo,
+            orElse: () => ZaloBridgeMessage(
+              id: '',
+              senderName: customerName,
+              text: message,
+              time: '',
+              fromZalo: true,
+            ),
+          )
+          .text
+          .trim(),
+      pondNote: 'Trích xuất từ hội thoại khách hàng',
       quantity: qty,
-      listedPrice: 29500,
-      floorPrice: 27800,
-      dealPrice: 28300,
-      leadTime: '15:00 ngày mai',
+      listedPrice: parsedPrice,
+      floorPrice: (parsedPrice * 0.92).round(),
+      dealPrice: parsedPrice,
+      leadTime: '3 - 5 ngày làm việc',
     );
   }
 
@@ -142,12 +183,12 @@ class ZaloAiApiService {
     required int deposit,
   }) async {
     await Future.delayed(const Duration(milliseconds: 200));
-    return 'Dạ tin vui ạ! Giám đốc đã duyệt giá ưu đãi cho đơn hàng $orderCode của $customerName:\n'
-        '• Mặt hàng: $product\n'
-        '• Số lượng dự kiến: ${_formatVnd(quantity)} kg (cân tại Ao 07)\n'
-        '• Đơn giá chính thức: ${_formatVnd(unitPrice)} đ/kg\n'
-        '• Tổng dự kiến: ${_formatVnd(total)} đ\n'
-        '• Đặt cọc giữ ao 30%: ${_formatVnd(deposit)} đ\n'
+    return 'Dạ tin vui ạ! Giám đốc đã duyệt báo giá cho đơn hàng $orderCode của $customerName:\n'
+        '• Sản phẩm: $product\n'
+        '• Số lượng: ${_formatVnd(quantity)}\n'
+        '• Đơn giá chính thức: ${_formatVnd(unitPrice)} đ\n'
+        '• Tổng giá trị đơn: ${_formatVnd(total)} đ\n'
+        '• Đặt cọc 30%: ${_formatVnd(deposit)} đ\n'
         '• Cú pháp CK: COC $orderCode\n'
         'Anh quét mã VietQR dưới đây và gửi ảnh biên lai vào đây giúp em nhé!';
   }
@@ -160,22 +201,25 @@ class ZaloAiApiService {
     required int suggestedPrice,
   }) async {
     await Future.delayed(const Duration(milliseconds: 200));
-    return 'Dạ anh Tư ơi, Giám đốc vừa xem đơn $orderCode và báo Ao 07 cá rất đẹp nên giá tốt nhất có thể xuất là ${_formatVnd(suggestedPrice)} đ/kg ạ. Anh cân nhắc chốt giúp em mức ${_formatVnd(suggestedPrice)} đ/kg nhé!';
+    return 'Dạ $customerName ơi, Giám đốc vừa xem đơn $orderCode và chưa thể duyệt mức giá đề xuất ạ. Mức giá tốt nhất bên em có thể áp dụng là ${_formatVnd(suggestedPrice)} đ/sản phẩm, anh cân nhắc chốt giúp em nhé!';
   }
 
   /// Gọi API xác nhận cọc & chốt đơn sang `sale`, sinh tin nhắn hoàn tất gửi khách.
   /// Endpoint dự kiến: POST /ai/zalo/confirm-deposit
   Future<String> buildConfirmedOrderMessage({
+    required String customerName,
     required String orderCode,
+    required String product,
+    required int quantity,
     required String amount,
     required String txCode,
   }) async {
     await Future.delayed(const Duration(milliseconds: 200));
     return 'Dạ em đã xác nhận đặt cọc thành công cho đơn $orderCode rồi ạ!\n'
+        '• Sản phẩm: $product (SL: ${_formatVnd(quantity)})\n'
         '• Số tiền đã nhận: $amount (Mã GD: $txCode)\n'
         '• Trạng thái đơn hàng: ĐÃ CHỐT ĐƠN (sale)\n'
-        '• Lịch kéo cá: 15:00 ngày mai tại Ao 07 (3.000 kg Cá tra thương phẩm).\n'
-        'Bên em đã giữ Ao 07 và báo tổ kéo cá chuẩn bị sẵn sàng. Cảm ơn anh Tư ạ!';
+        'Bên em đang tiến hành xử lý và lên lịch giao hàng sớm nhất. Cảm ơn $customerName đã tin tưởng ủng hộ ạ!';
   }
 
   String _formatVnd(int value) {

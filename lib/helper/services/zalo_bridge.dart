@@ -34,7 +34,7 @@ class ZaloBridgeMessage {
     final rawMeta = json['meta'];
     return ZaloBridgeMessage(
       id: json['id'] as String? ?? '',
-      senderName: json['senderName'] as String? ?? 'Anh Tư Thủy Sản',
+      senderName: json['senderName'] as String? ?? 'Anh Minh Tuấn',
       text: json['text'] as String? ?? '',
       time: json['time'] as String? ?? '',
       fromZalo: json['fromZalo'] as bool? ?? true,
@@ -52,7 +52,13 @@ class ZaloBridge {
 
   Stream<List<ZaloBridgeMessage>> get messagesStream => _impl.messagesStream;
 
+  Stream<bool> get aiThinkingStream => _impl.aiThinkingStream;
+
   List<ZaloBridgeMessage> loadMessages() => _impl.loadMessages();
+
+  bool isAiThinking() => _impl.isAiThinking();
+
+  void setAiThinking(bool thinking) => _impl.setAiThinking(thinking);
 
   void sendMessage(ZaloBridgeMessage message) => _impl.sendMessage(message);
 

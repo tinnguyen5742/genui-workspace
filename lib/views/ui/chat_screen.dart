@@ -7,6 +7,7 @@ import 'package:flutter_core/helper/services/odoo_rpc_service.dart';
 import 'package:flutter_core/helper/services/zalo_ai_api_service.dart';
 import 'package:flutter_core/helper/services/zalo_bridge.dart';
 import 'package:flutter_core/helper/theme/app_notifier.dart';
+import 'package:flutter_core/helper/theme/theme_customizer.dart';
 import 'package:flutter_core/helper/utils/ui_mixins.dart';
 import 'package:flutter_core/helper/widgets/my_container.dart';
 import 'package:flutter_core/helper/widgets/my_spacing.dart';
@@ -34,6 +35,8 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
 
   List<ZaloBridgeMessage> _zaloMessages = [];
   StreamSubscription<List<ZaloBridgeMessage>>? _zaloSub;
+  StreamSubscription<bool>? _thinkingSub;
+  bool _isAiThinking = false;
   final Map<String, _AiQuoteDraft> _quoteDrafts = {};
   final Map<String, AiReceiptVerificationResult> _receiptVerifications = {};
   final Set<String> _loadingQuoteIds = {};
@@ -45,40 +48,44 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
 
   static const _baseConversations = [
     _Conversation(
-      initials: 'NI',
-      title: 'NIVO',
+      initials: 'PAIA',
+      title: 'Patsoft AI Assistant',
       preview: 'Đề xuất đội ngũ nhân viên AI...',
-      time: '20:21',
-    ),
-    _Conversation(
-      initials: 'CT',
-      title: 'Cá trại',
-      preview: 'Chào mừng anh Triết...',
       time: '20:21',
     ),
   ];
 
   void _syncZaloDrafts(List<ZaloBridgeMessage> messages) {
     for (final msg in messages) {
-      final lower = msg.text.toLowerCase();
       if (msg.fromZalo &&
           msg.kind == 'text' &&
-          (lower.contains('duyệt') || lower.contains('ok em')) &&
           !_quoteDrafts.containsKey(msg.id) &&
           !_loadingQuoteIds.contains(msg.id)) {
         _loadingQuoteIds.add(msg.id);
+        debugPrint(
+          '[ChatScreen] Nhận tin Zalo (${msg.senderName}) -> gọi Gemini extractQuoteForApproval',
+        );
         ZaloAiApiService.instance
             .extractQuoteForApproval(
               customerName: msg.senderName,
               message: msg.text,
+              history: messages,
             )
             .then((proposal) {
-          _loadingQuoteIds.remove(msg.id);
-          if (!mounted) return;
-          setState(() {
-            _quoteDrafts[msg.id] = _AiQuoteDraft.fromProposal(proposal);
-          });
-        });
+              if (!mounted) return;
+              setState(() {
+                _loadingQuoteIds.remove(msg.id);
+                if (proposal != null) {
+                  _quoteDrafts[msg.id] = _AiQuoteDraft.fromProposal(proposal);
+                }
+              });
+            })
+            .catchError((_) {
+              if (!mounted) return;
+              setState(() {
+                _loadingQuoteIds.remove(msg.id);
+              });
+            });
       }
 
       if (msg.fromZalo &&
@@ -88,16 +95,16 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
         _loadingReceiptIds.add(msg.id);
         ZaloAiApiService.instance
             .verifyDepositReceipt(
-              orderCode: 'SO0128',
+              orderCode: msg.meta?['orderCode']?.toString() ?? _odooOrderCode,
               receiptMeta: msg.meta ?? const {},
             )
             .then((result) {
-          _loadingReceiptIds.remove(msg.id);
-          if (!mounted) return;
-          setState(() {
-            _receiptVerifications[msg.id] = result;
-          });
-        });
+              _loadingReceiptIds.remove(msg.id);
+              if (!mounted) return;
+              setState(() {
+                _receiptVerifications[msg.id] = result;
+              });
+            });
       }
     }
   }
@@ -106,10 +113,17 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
   void initState() {
     super.initState();
     _zaloMessages = ZaloBridge.instance.loadMessages();
+    _isAiThinking = ZaloBridge.instance.isAiThinking();
     _syncZaloDrafts(_zaloMessages);
     if (_zaloMessages.isNotEmpty) {
       _selectedConversation = 0;
     }
+
+    _thinkingSub = ZaloBridge.instance.aiThinkingStream.listen((thinking) {
+      if (!mounted) return;
+      setState(() => _isAiThinking = thinking);
+      if (thinking) _scrollZaloToBottom();
+    });
 
     _zaloSub = ZaloBridge.instance.messagesStream.listen((messages) {
       if (!mounted) return;
@@ -158,6 +172,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
   @override
   void dispose() {
     _zaloSub?.cancel();
+    _thinkingSub?.cancel();
     _zaloReplyController.dispose();
     _zaloScrollController.dispose();
     for (final draft in _quoteDrafts.values) {
@@ -171,10 +186,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
 
     final latest = _zaloMessages.last;
     final senderName = _zaloMessages
-        .firstWhere(
-          (m) => m.fromZalo,
-          orElse: () => latest,
-        )
+        .firstWhere((m) => m.fromZalo, orElse: () => latest)
         .senderName;
     final parts = senderName.trim().split(RegExp(r'\s+'));
     final initials = parts.length >= 2
@@ -203,7 +215,8 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
     final hasReceipt = _zaloMessages.any((m) => m.kind == 'receipt');
     if (hasReceipt) return _OdooOrderStage.verifying;
 
-    final hasBooked = _zaloMessages.any((m) => m.kind == 'quote_qr') ||
+    final hasBooked =
+        _zaloMessages.any((m) => m.kind == 'quote_qr') ||
         _quoteDrafts.values.any((d) => d.approved);
     if (hasBooked) return _OdooOrderStage.booked;
 
@@ -305,8 +318,9 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
                 ],
                 CircleAvatar(
                   radius: 18,
-                  backgroundColor:
-                      const Color(0xff0088ff).withValues(alpha: 0.14),
+                  backgroundColor: const Color(
+                    0xff0088ff,
+                  ).withValues(alpha: 0.14),
                   child: MyText.labelSmall(
                     initials,
                     color: const Color(0xff0088ff),
@@ -360,31 +374,54 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
             child: ListView.builder(
               controller: _zaloScrollController,
               padding: MySpacing.all(16),
-              itemCount: _zaloMessages.length,
+              itemCount:
+                  _zaloMessages.length +
+                  ((_isAiThinking || _loadingQuoteIds.isNotEmpty) ? 1 : 0),
               itemBuilder: (context, index) {
+                if (index == _zaloMessages.length) {
+                  return _buildAiThinkingBubble();
+                }
                 final msg = _zaloMessages[index];
                 if (!msg.fromZalo) {
+                  final isDark =
+                      ThemeCustomizer.instance.theme == ThemeMode.dark;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 12, left: 48),
                     child: Align(
                       alignment: Alignment.centerRight,
-                      child: MyContainer(
+                      child: Container(
                         padding: MySpacing.xy(14, 10),
-                        borderRadiusAll: 12,
-                        color: contentTheme.primary,
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xff2d333d)
+                              : const Color(0xfff1f3f5),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: contentTheme.cardBorder,
+                            width: 0.8,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(
+                                alpha: isDark ? 0.25 : 0.08,
+                              ),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             MyText.bodySmall(
                               msg.text,
-                              color: contentTheme.onPrimary,
+                              color: contentTheme.onBackground,
                               fontSize: 13.5,
                             ),
                             MySpacing.height(4),
                             MyText.labelSmall(
                               msg.time,
-                              color:
-                                  contentTheme.onPrimary.withValues(alpha: 0.78),
+                              color: contentTheme.cardTextMuted,
                               fontSize: 10.5,
                             ),
                           ],
@@ -484,13 +521,52 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
     );
   }
 
+  Widget _buildAiThinkingBubble() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: MyContainer.bordered(
+          padding: MySpacing.xy(14, 10),
+          borderRadiusAll: 12,
+          color: contentTheme.cardBackground,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: contentTheme.primary,
+                ),
+              ),
+              MySpacing.width(8),
+              MyText.bodySmall(
+                _loadingQuoteIds.isNotEmpty && !_isAiThinking
+                    ? 'PAIA đang phân tích yêu cầu báo giá...'
+                    : 'PAIA đang suy nghĩ trả lời...',
+                muted: true,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildOrderStageBadge(_OdooOrderStage stage) {
     final (label, color) = switch (stage) {
       _OdooOrderStage.draft => ('draft · Tư vấn', contentTheme.secondary),
-      _OdooOrderStage.toBook => ('to_book · Chờ sếp duyệt', contentTheme.warning),
+      _OdooOrderStage.toBook => (
+        'to_book · Chờ sếp duyệt',
+        contentTheme.warning,
+      ),
       _OdooOrderStage.booked => ('booked · Chờ cọc 30%', contentTheme.info),
-      _OdooOrderStage.verifying =>
-        ('Vision · Đối soát cọc', contentTheme.primary),
+      _OdooOrderStage.verifying => (
+        'Vision · Đối soát cọc',
+        contentTheme.primary,
+      ),
       _OdooOrderStage.sale => ('sale · Đã chốt đơn', contentTheme.success),
     };
 
@@ -498,11 +574,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
       padding: MySpacing.xy(10, 5),
       borderRadiusAll: 100,
       color: color.withValues(alpha: 0.14),
-      child: MyText.labelSmall(
-        label,
-        color: color,
-        fontWeight: 700,
-      ),
+      child: MyText.labelSmall(label, color: color, fontWeight: 700),
     );
   }
 
@@ -544,7 +616,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
                       fontWeight: 700,
                     ),
                     MyText.labelSmall(
-                      'Giá niêm yết: 29,500 đ/kg  •  Giá sàn nội bộ: 27,800 đ/kg',
+                      'Giá niêm yết: ${_formatVnd(draft.listedPrice)} đ  •  Giá sàn nội bộ: ${_formatVnd(draft.floorPrice)} đ',
                       muted: true,
                     ),
                   ],
@@ -553,23 +625,24 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
               MyContainer(
                 padding: MySpacing.xy(10, 4),
                 borderRadiusAll: 100,
-                color: (draft.approved
-                        ? contentTheme.success
-                        : draft.rejected
+                color:
+                    (draft.approved
+                            ? contentTheme.success
+                            : draft.rejected
                             ? contentTheme.danger
                             : contentTheme.warning)
-                    .withValues(alpha: 0.16),
+                        .withValues(alpha: 0.16),
                 child: MyText.labelSmall(
                   draft.approved
                       ? 'booked · Đã duyệt'
                       : draft.rejected
-                          ? 'book_refused'
-                          : 'to_book · Chờ duyệt',
+                      ? 'book_refused'
+                      : 'to_book · Chờ duyệt',
                   color: draft.approved
                       ? contentTheme.success
                       : draft.rejected
-                          ? contentTheme.danger
-                          : contentTheme.warning,
+                      ? contentTheme.danger
+                      : contentTheme.warning,
                   fontWeight: 700,
                 ),
               ),
@@ -578,7 +651,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
           MySpacing.height(12),
           AppInput(
             controller: draft.productController,
-            label: 'Mặt hàng (Ao 07 · Tồn 18,500 kg)',
+            label: 'Mặt hàng (${draft.pondNote})',
             fontSize: 12.5,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 12,
@@ -591,7 +664,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
               Expanded(
                 child: AppInput(
                   controller: draft.quantityController,
-                  label: 'Số lượng (kg)',
+                  label: 'Số lượng',
                   keyboardType: TextInputType.number,
                   fontSize: 12.5,
                   contentPadding: const EdgeInsets.symmetric(
@@ -605,7 +678,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
               Expanded(
                 child: AppInput(
                   controller: draft.unitPriceController,
-                  label: 'Giá deal (đ/kg)',
+                  label: 'Đơn giá (đ)',
                   keyboardType: TextInputType.number,
                   fontSize: 12.5,
                   contentPadding: const EdgeInsets.symmetric(
@@ -660,7 +733,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
-                    child: const Text('Từ chối (28.5k)'),
+                    child: const Text('Từ chối'),
                   ),
                 ElevatedButton.icon(
                   onPressed: draft.approved
@@ -669,8 +742,9 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: contentTheme.primary,
                     foregroundColor: contentTheme.onPrimary,
-                    disabledBackgroundColor:
-                        contentTheme.success.withValues(alpha: 0.2),
+                    disabledBackgroundColor: contentTheme.success.withValues(
+                      alpha: 0.2,
+                    ),
                     disabledForegroundColor: contentTheme.success,
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(
@@ -705,7 +779,8 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
     required String customerName,
     required ZaloBridgeMessage msg,
   }) {
-    final isVerified = _verifiedReceiptIds.contains(msg.id) ||
+    final isVerified =
+        _verifiedReceiptIds.contains(msg.id) ||
         _zaloMessages.any((m) => m.kind == 'confirmed');
     final verification = _receiptVerifications[msg.id];
     if (verification == null) {
@@ -794,8 +869,9 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
               style: ElevatedButton.styleFrom(
                 backgroundColor: contentTheme.success,
                 foregroundColor: contentTheme.onSuccess,
-                disabledBackgroundColor:
-                    contentTheme.success.withValues(alpha: 0.2),
+                disabledBackgroundColor: contentTheme.success.withValues(
+                  alpha: 0.2,
+                ),
                 disabledForegroundColor: contentTheme.success,
                 elevation: 0,
                 padding: const EdgeInsets.symmetric(
@@ -835,9 +911,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
             color: contentTheme.success,
           ),
           MySpacing.width(6),
-          Expanded(
-            child: MyText.labelSmall('$label: $value'),
-          ),
+          Expanded(child: MyText.labelSmall('$label: $value')),
         ],
       ),
     );
@@ -859,11 +933,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           borderRadiusAll: 12,
           color: bgColor,
-          child: MyText.bodySmall(
-            value,
-            color: textColor,
-            fontWeight: 700,
-          ),
+          child: MyText.bodySmall(value, color: textColor, fontWeight: 700),
         ),
       ],
     );
@@ -873,8 +943,8 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
     setState(() => draft.rejected = true);
     final replyText = await ZaloAiApiService.instance.buildRejectedQuoteMessage(
       customerName: customerName,
-      orderCode: 'SO0128',
-      suggestedPrice: 28500,
+      orderCode: _odooOrderCode,
+      suggestedPrice: draft.listedPrice,
     );
     if (!mounted) return;
     ZaloBridge.instance.sendMessage(
@@ -907,6 +977,9 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
     // Gọi hàm tạo báo giá trên Odoo
     String orderCode = _odooOrderCode;
     try {
+      debugPrint(
+        '[ChatScreen] Bấm Duyệt -> gọi Odoo createQuotation (product=$product, qty=$qty, price=$price)',
+      );
       final quotation = await OdooRpcService.instance.createQuotation(
         productName: product,
         quantity: qty.toDouble(),
@@ -971,23 +1044,28 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
     ZaloBridgeMessage receiptMsg,
   ) async {
     final txCode = receiptMsg.meta?['txCode']?.toString() ?? 'FT263529918472';
-    final amount = receiptMsg.meta?['amount']?.toString() ?? '25,470,000 đ';
+    final amount = receiptMsg.meta?['amount']?.toString() ?? '1,425,000 đ';
 
     setState(() => _verifiedReceiptIds.add(receiptMsg.id));
 
     // Khi xác nhận đã chuyển khoản thành công -> Tạo Khách hàng & Tạo SO trên Odoo
     String orderCode = _odooOrderCode;
+    final draft = _lastApprovedDraft;
+    final product =
+        draft?.productController.text.trim() ?? 'Sản phẩm theo đơn hàng';
+    final quantity = draft?.parsedQuantity ?? 500;
     try {
+      debugPrint(
+        '[ChatScreen] Xác nhận cọc -> gọi Odoo createCustomer("$customerName") + createSaleOrder',
+      );
       final partnerId = await OdooRpcService.instance.createCustomer(
         name: customerName,
       );
-      final draft = _lastApprovedDraft;
       final so = await OdooRpcService.instance.createSaleOrder(
         partnerId: partnerId,
-        productName: draft?.productController.text.trim() ??
-            'Cá tra thương phẩm size 0.8–1.0 kg/con (Ao 07)',
-        quantity: (draft?.parsedQuantity ?? 3000).toDouble(),
-        unitPrice: (draft?.parsedUnitPrice ?? 28300).toDouble(),
+        productName: product,
+        quantity: quantity.toDouble(),
+        unitPrice: (draft?.parsedUnitPrice ?? 9500).toDouble(),
         existingQuotationId: _odooQuotationId,
       );
       orderCode = so.name;
@@ -1017,12 +1095,15 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
       }
     }
 
-    final replyText =
-        await ZaloAiApiService.instance.buildConfirmedOrderMessage(
-      orderCode: orderCode,
-      amount: amount,
-      txCode: txCode,
-    );
+    final replyText = await ZaloAiApiService.instance
+        .buildConfirmedOrderMessage(
+          customerName: customerName,
+          orderCode: orderCode,
+          product: product,
+          quantity: quantity,
+          amount: amount,
+          txCode: txCode,
+        );
     if (!mounted) return;
 
     ZaloBridge.instance.sendMessage(
@@ -1060,26 +1141,27 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
           Row(
             children: [
               Expanded(child: MyText.titleMedium('Office', fontWeight: 600)),
-              IconButton(
-                tooltip: 'Tạo hội thoại mới',
-                visualDensity: VisualDensity.compact,
-                onPressed: () {
-                  setState(() {
-                    _selectedConversation = _zaloMessages.isNotEmpty ? 1 : 0;
-                    _mobileShowChat = true;
-                  });
-                  if (Get.isRegistered<GenUiChatController>()) {
-                    Get.find<GenUiChatController>().clearChat();
-                  }
-                },
-                icon: Icon(
-                  RemixIcons.edit_box_line,
-                  color: contentTheme.secondary,
-                  size: 18,
-                ),
-              ),
+              // IconButton(
+              //   tooltip: 'Tạo hội thoại mới',
+              //   visualDensity: VisualDensity.compact,
+              //   onPressed: () {
+              //     setState(() {
+              //       _selectedConversation = _zaloMessages.isNotEmpty ? 1 : 0;
+              //       _mobileShowChat = true;
+              //     });
+              //     if (Get.isRegistered<GenUiChatController>()) {
+              //       Get.find<GenUiChatController>().clearChat();
+              //     }
+              //   },
+              //   icon: Icon(
+              //     RemixIcons.edit_box_line,
+              //     color: contentTheme.secondary,
+              //     size: 18,
+              //   ),
+              // ),
             ],
           ),
+          MySpacing.height(8),
           AppInput(
             hintText: 'Tìm phòng',
             fontSize: 12.5,
@@ -1094,7 +1176,7 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
           ),
           MySpacing.height(16),
           MyText.labelSmall(
-            'NHÓM',
+            'Tin nhắn',
             color: contentTheme.cardTextMuted,
             fontWeight: 600,
           ),
@@ -1187,8 +1269,9 @@ class _ChatScreenState extends State<ChatScreen> with UIMixin {
                           MyContainer(
                             padding: MySpacing.xy(5, 1),
                             borderRadiusAll: 4,
-                            color:
-                                const Color(0xff0088ff).withValues(alpha: 0.14),
+                            color: const Color(
+                              0xff0088ff,
+                            ).withValues(alpha: 0.14),
                             child: MyText.labelSmall(
                               'Zalo',
                               fontSize: 9.5,
@@ -1243,6 +1326,9 @@ class _AiQuoteDraft {
   final TextEditingController productController;
   final TextEditingController quantityController;
   final TextEditingController unitPriceController;
+  final String pondNote;
+  final int listedPrice;
+  final int floorPrice;
   bool approved = false;
   bool rejected = false;
 
@@ -1250,15 +1336,21 @@ class _AiQuoteDraft {
     required String product,
     required int quantity,
     required int unitPrice,
-  })  : productController = TextEditingController(text: product),
-        quantityController = TextEditingController(text: quantity.toString()),
-        unitPriceController = TextEditingController(text: unitPrice.toString());
+    required this.pondNote,
+    required this.listedPrice,
+    required this.floorPrice,
+  }) : productController = TextEditingController(text: product),
+       quantityController = TextEditingController(text: quantity.toString()),
+       unitPriceController = TextEditingController(text: unitPrice.toString());
 
   factory _AiQuoteDraft.fromProposal(AiQuoteProposal proposal) {
     return _AiQuoteDraft(
       product: proposal.product,
       quantity: proposal.quantity,
       unitPrice: proposal.dealPrice,
+      pondNote: proposal.pondNote,
+      listedPrice: proposal.listedPrice,
+      floorPrice: proposal.floorPrice,
     );
   }
 

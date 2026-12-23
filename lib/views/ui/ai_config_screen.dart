@@ -55,13 +55,19 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
   bool _enableMemory = true;
   bool _isSaving = false;
   bool _isTestingOdoo = false;
+  bool _isLoadingCompanies = false;
   double _temperature = 0.7;
-  String _selectedModel = 'Gemini 2.5 Flash';
+  String _selectedModel = 'Gemini 3.5 Flash Lite';
   String _responseLanguage = 'Tiếng Việt';
 
+  List<OdooCompany> _companies = [];
+  int? _selectedCompanyId;
+  String _selectedCompanyName = '';
+
   static const _models = [
-    'Gemini 2.5 Flash',
-    'Gemini 2.5 Pro',
+    'Gemini 3.5 Flash Lite',
+    'Gemini 3.5 Flash',
+    'Gemini 3.5 Pro',
     'GPT-4o',
     'Claude 3.7 Sonnet',
   ];
@@ -99,6 +105,9 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
 
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
+      debugPrint(
+        '[Settings] Cấu hình đã lưu trong SharedPreferences:\n${const JsonEncoder.withIndent('  ').convert(data)}',
+      );
       setState(() {
         _apiKeyController.text = data['apiKey'] as String? ?? '';
         _endpointController.text =
@@ -130,6 +139,14 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
         _odooModelController.text =
             data['odooModel'] as String? ?? _odooModelController.text;
         _enableOdoo = data['enableOdoo'] as bool? ?? true;
+        _selectedCompanyId = (data['odooCompanyId'] as num?)?.toInt();
+        _selectedCompanyName =
+            (data['odooCompanyName'] as String?)?.trim() ?? '';
+        if (_selectedCompanyId != null && _selectedCompanyName.isNotEmpty) {
+          _companies = [
+            OdooCompany(id: _selectedCompanyId!, name: _selectedCompanyName),
+          ];
+        }
       });
     } catch (_) {
       // Keep default values if stored JSON is malformed.
@@ -138,25 +155,28 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
 
   Future<void> _persistConfig() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _storageKey,
-      jsonEncode({
-        'apiKey': _apiKeyController.text.trim(),
-        'endpoint': _endpointController.text.trim(),
-        'contextAi': _contextController.text.trim(),
-        'maxTokens': _maxTokensController.text.trim(),
-        'temperature': _temperature,
-        'model': _selectedModel,
-        'language': _responseLanguage,
-        'enableGenUi': _enableGenUi,
-        'enableMemory': _enableMemory,
-        'odooUrl': _odooUrlController.text.trim(),
-        'odooDb': _odooDbController.text.trim(),
-        'odooUid': _odooUidController.text.trim(),
-        'odooApiKey': _odooApiKeyController.text.trim(),
-        'odooModel': _odooModelController.text.trim(),
-        'enableOdoo': _enableOdoo,
-      }),
+    final payload = {
+      'apiKey': _apiKeyController.text.trim(),
+      'endpoint': _endpointController.text.trim(),
+      'contextAi': _contextController.text.trim(),
+      'maxTokens': _maxTokensController.text.trim(),
+      'temperature': _temperature,
+      'model': _selectedModel,
+      'language': _responseLanguage,
+      'enableGenUi': _enableGenUi,
+      'enableMemory': _enableMemory,
+      'odooUrl': _odooUrlController.text.trim(),
+      'odooDb': _odooDbController.text.trim(),
+      'odooUid': _odooUidController.text.trim(),
+      'odooApiKey': _odooApiKeyController.text.trim(),
+      'odooModel': _odooModelController.text.trim(),
+      'odooCompanyId': _selectedCompanyId,
+      'odooCompanyName': _selectedCompanyName,
+      'enableOdoo': _enableOdoo,
+    };
+    await prefs.setString(_storageKey, jsonEncode(payload));
+    debugPrint(
+      '[Settings] Đã lưu cấu hình mới:\n${const JsonEncoder.withIndent('  ').convert(payload)}',
     );
   }
 
@@ -171,16 +191,42 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
     }
   }
 
+  Future<void> _loadOdooCompanies() async {
+    setState(() => _isLoadingCompanies = true);
+    try {
+      await _persistConfig();
+      final list = await OdooRpcService.instance.fetchCompanies();
+      if (!mounted) return;
+      setState(() {
+        _companies = list;
+        if (_selectedCompanyId != null &&
+            !_companies.any((c) => c.id == _selectedCompanyId)) {
+          _selectedCompanyId = null;
+          _selectedCompanyName = '';
+        }
+      });
+      _showToast(
+        'Đã tải ${list.length} công ty từ Odoo!',
+        contentTheme.success,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showToast(
+        'Không tải được danh sách công ty: ${e.toString().replaceFirst('Exception: ', '')}',
+        contentTheme.danger,
+      );
+    } finally {
+      if (mounted) setState(() => _isLoadingCompanies = false);
+    }
+  }
+
   Future<void> _testOdooConnection() async {
     setState(() => _isTestingOdoo = true);
     try {
       await _persistConfig();
-      final partners = await OdooRpcService.instance.fetchPartners(limit: 1);
+      await OdooRpcService.instance.fetchPartners(limit: 1);
       if (!mounted) return;
-      _showToast(
-        'Kết nối Odoo thành công! (Tìm thấy dữ liệu ${partners.isNotEmpty ? partners.first.name : 'res.partner'})',
-        contentTheme.success,
-      );
+      _showToast('Kết nối Odoo thành công!', contentTheme.success);
     } catch (e) {
       if (!mounted) return;
       _showToast(
@@ -210,6 +256,9 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
       _odooUidController.text = '2';
       _odooApiKeyController.text = '057d489c33d2ea26b2bc1614fd9e63f2a8448a09';
       _odooModelController.text = 'res.partner';
+      _selectedCompanyId = null;
+      _selectedCompanyName = '';
+      _companies = [];
       _enableOdoo = true;
     });
   }
@@ -618,10 +667,126 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
                   ),
                 ),
               ),
+              MyFlexItem(
+                sizes: 'lg-12',
+                child: _buildCompanySelector(),
+              ),
             ],
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildCompanySelector() {
+    final dropdownValue = _companies.any((c) => c.id == _selectedCompanyId)
+        ? _selectedCompanyId
+        : null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        MyText.labelMedium('Công ty / Tổ chức (res.company)', fontWeight: 600),
+        MySpacing.height(6),
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<int?>(
+                initialValue: dropdownValue,
+                hint: Text(
+                  _companies.isEmpty
+                      ? 'Bấm "Tải công ty" để lấy danh sách từ Odoo'
+                      : 'Tất cả công ty (Mặc định)',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: contentTheme.cardTextMuted,
+                  ),
+                ),
+                style: TextStyle(fontSize: 13, color: contentTheme.onBackground),
+                dropdownColor: contentTheme.cardBackground,
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: contentTheme.background,
+                  isDense: true,
+                  prefixIcon: Icon(
+                    RemixIcons.building_line,
+                    size: 17,
+                    color: contentTheme.cardTextMuted,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: contentTheme.cardBorder),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: contentTheme.cardBorder),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide:
+                        BorderSide(color: contentTheme.primary, width: 1.2),
+                  ),
+                ),
+                items: [
+                  const DropdownMenuItem<int?>(
+                    value: null,
+                    child: Text('Tất cả công ty (Mặc định)'),
+                  ),
+                  ..._companies.map(
+                    (company) => DropdownMenuItem<int?>(
+                      value: company.id,
+                      child: Text(
+                        '${company.name} (ID: ${company.id})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
+                onChanged: (value) {
+                  setState(() {
+                    _selectedCompanyId = value;
+                    _selectedCompanyName = _companies
+                            .where((c) => c.id == value)
+                            .map((c) => c.name)
+                            .firstOrNull ??
+                        '';
+                  });
+                },
+              ),
+            ),
+            MySpacing.width(10),
+            OutlinedButton.icon(
+              onPressed: _isLoadingCompanies ? null : _loadOdooCompanies,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: contentTheme.onBackground,
+                side: BorderSide(color: contentTheme.cardBorder),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 14,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: _isLoadingCompanies
+                  ? SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: contentTheme.primary,
+                      ),
+                    )
+                  : const Icon(RemixIcons.download_cloud_2_line, size: 16),
+              label: Text(_isLoadingCompanies ? 'Đang tải...' : 'Tải công ty'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
