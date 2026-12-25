@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Local CORS proxy for Odoo (http://42.1.111.50:8066) and Zalo OA APIs."""
+"""Local CORS proxy for Odoo (https://odoo66.duckdns.org:8066) and Zalo OA APIs."""
 
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import urllib.request
 import urllib.error
 
-ODOO_TARGET = "http://42.1.111.50:8066"
+ODOO_TARGET = "https://odoo66.duckdns.org:8066"
 ZALO_OPENAPI_TARGET = "https://openapi.zalo.me"
 ZALO_OAUTH_TARGET = "https://oauth.zaloapp.com"
 PORT = 8063
@@ -88,4 +88,4 @@ if __name__ == "__main__":
         f"  Odoo:  {ODOO_TARGET}\n"
         f"  Zalo:  /zalo-api -> {ZALO_OPENAPI_TARGET} | /zalo-oauth -> {ZALO_OAUTH_TARGET}"
     )
-    HTTPServer(("127.0.0.1", PORT), LocalCorsProxyHandler).serve_forever()
+    HTTPServer(("0.0.0.0", PORT), LocalCorsProxyHandler).serve_forever()

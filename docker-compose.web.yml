@@ -1,0 +1,26 @@
+services:
+  codee-nginx:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        API_PROXY_URL: "${API_PROXY_URL:-}"
+    restart: unless-stopped
+    networks:
+      - web-net
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "${CLOUDFLARED_TUNNEL_TOKEN}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - web-net
+
+networks:
+  web-net:
+    name: genui-web-net
+    driver: bridge

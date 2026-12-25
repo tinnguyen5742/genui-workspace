@@ -75,7 +75,6 @@ Thanh điều hướng bên trái (`lib/views/layout/left_bar.dart`) gồm 4 ph�
 | **Zalo Bridge** | `lib/helper/services/zalo_bridge*.dart` | Đồng bộ tin nhắn real-time giữa `/zalo` và `/chat` trên Web (mockup) và định nghĩa model `ZaloBridgeMessage`. |
 | **GenUI Module** | `lib/genui/` | Kiến trúc render UI động (`GenUiChatDrawer`, `GenUiChatController`, `MockGenUiTransport`, catalog widget biểu đồ/bảng/KPI). |
 | **Local CORS Proxy** | `tool/odoo_proxy.py` | Proxy Python local tại `http://localhost:8063` chuyển tiếp request sang Odoo (`:8066`), `/zalo-api` (`openapi.zalo.me`), `/zalo-oauth` (`oauth.zaloapp.com`), có `Access-Control-Max-Age: 86400` để cache CORS preflight. |
-| **Vercel Config** | `vercel.json` | Cấu hình rewrite route khi deploy Web lên Vercel (`/jsonrpc`, `/zalo-api/*`, `/zalo-oauth/*`, SPA fallback). |
 
 ---
 

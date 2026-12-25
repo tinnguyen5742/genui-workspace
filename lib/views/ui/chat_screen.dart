@@ -99,9 +99,11 @@ class _ChatScreenState extends State<ChatScreen>
               setState(() {
                 _loadingQuoteIds.remove(msg.id);
                 if (proposal != null) {
+                  _quoteDrafts.removeWhere((_, d) => !d.approved && !d.rejected);
                   _quoteDrafts[msg.id] = _AiQuoteDraft.fromProposal(proposal);
                 }
               });
+              _scrollZaloToBottom();
             })
             .catchError((_) {
               if (!mounted) return;
@@ -475,7 +477,10 @@ class _ChatScreenState extends State<ChatScreen>
     }
 
     // 2. Kiểm tra xem khách có đủ thông tin số lượng + sản phẩm để lập form trình duyệt giá không
-    if (!_globalCheckedQuoteMsgIds.contains(msg.id) &&
+    // Bỏ qua nếu tin nhắn chỉ hỏi tình trạng giao hàng / đơn hàng hoặc xác nhận chuyển khoản
+    if (!_isDeliveryOrStatusInquiry(trimmed) &&
+        !_isDepositConfirmationMessage(msg) &&
+        !_globalCheckedQuoteMsgIds.contains(msg.id) &&
         !_quoteDrafts.containsKey(msg.id)) {
       _globalCheckedQuoteMsgIds.add(msg.id);
       _loadingQuoteIds.add(msg.id);
@@ -490,9 +495,11 @@ class _ChatScreenState extends State<ChatScreen>
         setState(() {
           _loadingQuoteIds.remove(msg.id);
           if (proposal != null) {
+            _quoteDrafts.removeWhere((_, d) => !d.approved && !d.rejected);
             _quoteDrafts[msg.id] = _AiQuoteDraft.fromProposal(proposal);
           }
         });
+        if (proposal != null) _scrollZaloToBottom();
       } catch (_) {
         if (!mounted) return;
         setState(() => _loadingQuoteIds.remove(msg.id));
@@ -572,11 +579,27 @@ class _ChatScreenState extends State<ChatScreen>
     return _zaloMessages;
   }
 
-  bool _isConfirmedMessage(ZaloBridgeMessage m) =>
-      m.kind == 'confirmed' ||
-      (!m.fromZalo &&
-          (m.text.contains('ĐÃ CHỐT ĐƠN (sale)') ||
-              m.text.contains('xác nhận đặt cọc thành công')));
+  bool _isConfirmedMessage(ZaloBridgeMessage m, {String? orderCode}) {
+    final isMatch =
+        m.kind == 'confirmed' ||
+        (!m.fromZalo &&
+            (m.text.contains('ĐÃ CHỐT ĐƠN (sale)') ||
+                m.text.contains('xác nhận đặt cọc thành công')));
+    if (!isMatch) return false;
+    if (orderCode != null &&
+        orderCode.isNotEmpty &&
+        orderCode != 'SO0128') {
+      final codeRegex = RegExp(r'\b(S\d{3,}|SO\d{3,})\b', caseSensitive: false);
+      final foundCodes = codeRegex
+          .allMatches(m.text)
+          .map((e) => e.group(1)!.toUpperCase())
+          .toSet();
+      if (foundCodes.isNotEmpty && !foundCodes.contains(orderCode.toUpperCase())) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   bool _isApprovedQuoteMessage(ZaloBridgeMessage m) =>
       m.kind == 'quote_qr' ||
@@ -586,16 +609,21 @@ class _ChatScreenState extends State<ChatScreen>
 
   _OdooOrderStage get _currentOrderStage {
     final msgs = _activeZaloMessages;
-    final hasConfirmed = msgs.any(_isConfirmedMessage);
-    if (hasConfirmed) return _OdooOrderStage.sale;
+    final lastQuoteIdx = msgs.lastIndexWhere(_isApprovedQuoteMessage);
+    final lastConfirmedIdx = msgs.lastIndexWhere(_isConfirmedMessage);
+    final lastDepositIdx = msgs.lastIndexWhere(_isDepositConfirmationMessage);
 
-    final hasReceipt = msgs.any(_isDepositConfirmationMessage);
-    if (hasReceipt) return _OdooOrderStage.verifying;
+    if (lastConfirmedIdx >= 0 && lastConfirmedIdx > lastQuoteIdx) {
+      return _OdooOrderStage.sale;
+    }
 
-    final hasBooked =
-        msgs.any(_isApprovedQuoteMessage) ||
-        _quoteDrafts.values.any((d) => d.approved);
-    if (hasBooked) return _OdooOrderStage.booked;
+    if (lastDepositIdx >= 0 && lastDepositIdx > lastQuoteIdx) {
+      return _OdooOrderStage.verifying;
+    }
+
+    if (lastQuoteIdx >= 0 || _quoteDrafts.values.any((d) => d.approved)) {
+      return _OdooOrderStage.booked;
+    }
 
     if (_quoteDrafts.isNotEmpty) return _OdooOrderStage.toBook;
 
@@ -1339,7 +1367,7 @@ class _ChatScreenState extends State<ChatScreen>
                   ),
                 ),
                 if (draft.approved &&
-                    !_activeZaloMessages.any(_isConfirmedMessage))
+                    _currentOrderStage != _OdooOrderStage.sale)
                   ElevatedButton.icon(
                     onPressed: () => _confirmDepositAndCompleteOrder(
                       customerName,
@@ -1372,6 +1400,23 @@ class _ChatScreenState extends State<ChatScreen>
         ],
       ),
     );
+  }
+
+  bool _isDeliveryOrStatusInquiry(String text) {
+    final lower = text.toLowerCase();
+    const keywords = [
+      'giao hàng',
+      'tình trạng',
+      'trạng thái',
+      'tiến độ',
+      'lộ trình',
+      'bao giờ giao',
+      'khi nào giao',
+      'vận chuyển',
+      'xuất kho',
+      'ship',
+    ];
+    return keywords.any(lower.contains);
   }
 
   bool _isDepositConfirmationMessage(ZaloBridgeMessage msg) {
@@ -1534,12 +1579,17 @@ class _ChatScreenState extends State<ChatScreen>
     required String customerName,
     required ZaloBridgeMessage msg,
   }) {
+    final info = _resolveActiveOrderInfo();
+    final msgIndex = _activeZaloMessages.indexWhere((m) => m.id == msg.id);
+    final hasConfirmedAfterMsg = msgIndex >= 0
+        ? _activeZaloMessages
+              .skip(msgIndex + 1)
+              .any((m) => _isConfirmedMessage(m, orderCode: info.orderCode))
+        : false;
     final isVerified =
-        _verifiedReceiptIds.contains(msg.id) ||
-        _activeZaloMessages.any(_isConfirmedMessage);
+        _verifiedReceiptIds.contains(msg.id) || hasConfirmedAfterMsg;
     final verification = _receiptVerifications[msg.id];
     final isManualCheck = msg.kind != 'receipt';
-    final info = _resolveActiveOrderInfo();
     if (verification == null) {
       return MyContainer.bordered(
         padding: MySpacing.all(14),

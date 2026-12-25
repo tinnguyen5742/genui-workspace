@@ -1,0 +1,15 @@
+services:
+  api-proxy:
+    build:
+      context: .
+      dockerfile: Dockerfile.proxy
+    restart: unless-stopped
+    ports:
+      - "8063:8063"
+    networks:
+      - tunnel-net
+
+networks:
+  tunnel-net:
+    name: genui-web-net
+    external: true

@@ -100,8 +100,9 @@ class GeminiApiService {
     final url =
         '$base/models/${config.resolvedModelId}:generateContent?key=${config.apiKey}';
 
-    final effectiveMaxTokens =
-        config.maxTokens < 4096 ? 4096 : config.maxTokens;
+    final effectiveMaxTokens = config.maxTokens < 4096
+        ? 4096
+        : config.maxTokens;
     final generationConfig = <String, dynamic>{
       'temperature': config.temperature,
       'maxOutputTokens': effectiveMaxTokens,
@@ -188,15 +189,36 @@ class GeminiApiService {
     return texts.reversed.take(4).toList().reversed.join(' ');
   }
 
+  List<String> _extractOrderCodesFromHistory(List<ZaloBridgeMessage> history) {
+    final codes = <String>{};
+    final regex = RegExp(r'\b(S\d{3,}|SO\d{3,})\b', caseSensitive: false);
+    for (final msg in history) {
+      for (final match in regex.allMatches(msg.text)) {
+        final code = match.group(1);
+        if (code != null) codes.add(code.toUpperCase());
+      }
+    }
+    return codes.toList();
+  }
+
   /// Sinh câu trả lời tự nhiên từ Gemini dựa trên ngữ cảnh `/settings`, dữ liệu Odoo ERP và lịch sử chat Zalo.
   Future<String> generateZaloReply({
     required String customerName,
     required List<ZaloBridgeMessage> history,
   }) async {
     final config = await GeminiConfig.load();
-    final odooContext = await OdooRpcService.instance.buildOdooContextForAi(
-      searchQuery: _buildCustomerSearchQuery(customerName, history),
-    );
+    final orderCodes = _extractOrderCodesFromHistory(history);
+    final results = await Future.wait([
+      OdooRpcService.instance.buildOdooContextForAi(
+        searchQuery: _buildCustomerSearchQuery(customerName, history),
+      ),
+      OdooRpcService.instance.buildCustomerOrderContextForAi(
+        customerName: customerName,
+        orderCodes: orderCodes,
+      ),
+    ]);
+    final odooContext = results[0];
+    final orderContext = results[1];
 
     final systemBuffer = StringBuffer()
       ..writeln(config.contextAi)
@@ -205,9 +227,16 @@ class GeminiApiService {
       ..writeln(
         'QUY TẮC BẮT BUỘC KHI TRẢ LỜI ZALO:\n'
         '1. Chỉ trả lời bằng văn bản thuần túy, TUYỆT ĐỐI KHÔNG xuất JSON hay khối code ```json.\n'
-        '2. Nếu khách CHƯA nêu rõ số lượng cần mua: KHÔNG được gửi báo giá hay tổng tiền, hãy hỏi rõ số lượng khách cần trước.\n'
-        '3. Khi khách đã nêu số lượng hoặc trả giá: KHÔNG tự gửi báo giá chính thức hay chốt đơn; chỉ tóm tắt lại (Tên sản phẩm, Số lượng, Giá đề xuất) và báo khách chờ Giám đốc duyệt trên hệ thống trước khi gửi báo giá chính thức.',
+        '2. Nếu khách CHƯA nêu rõ số lượng cần mua (khi hỏi báo giá mới): KHÔNG được gửi báo giá hay tổng tiền, hãy hỏi rõ số lượng khách cần trước.\n'
+        '3. Khi khách đã nêu số lượng hoặc trả giá: KHÔNG tự gửi báo giá chính thức hay chốt đơn; chỉ tóm tắt lại (Tên sản phẩm, Số lượng, Giá đề xuất) và báo khách chờ Giám đốc duyệt trên hệ thống trước khi gửi báo giá chính thức.\n'
+        '4. Khi khách hỏi về đơn hàng đã tạo hoặc trạng thái giao hàng: LUÔN đọc kỹ mã đơn trong lịch sử chat và phần THÔNG TIN ĐƠN HÀNG & TRẠNG THÁI GIAO HÀNG THỰC TẾ bên dưới. Tuyệt đối KHÔNG hỏi lại mã đơn nếu mã đơn đã có trong hội thoại, và báo đúng trạng thái thực tế (đặc biệt nếu đơn đã ở trạng thái ĐÃ CHỐT ĐƠN (sale) thì không báo nhầm là đang chờ duyệt hay chờ cọc).',
       );
+
+    if (orderContext.isNotEmpty) {
+      systemBuffer
+        ..writeln()
+        ..writeln(orderContext);
+    }
 
     if (odooContext.isNotEmpty) {
       systemBuffer
@@ -249,13 +278,13 @@ class GeminiApiService {
         .join('\n');
 
     final prompt =
-        'Phân tích toàn bộ đoạn hội thoại Zalo sau và trả về JSON thuần (KHÔNG bọc ```json) theo mẫu:\n'
+        'Phân tích toàn bộ đoạn hội thoại Zalo sau và chú ý ĐẶC BIỆT tới TIN NHẮN MỚI NHẤT của khách hàng để trả về JSON thuần (KHÔNG bọc ```json) theo mẫu:\n'
         '{\n'
         '  "hasQuantity": boolean (true CHỈ KHI khách đã nêu rõ số lượng cần mua trong hội thoại),\n'
-        '  "shouldCreateQuote": boolean (true CHỈ KHI hasQuantity=true VÀ khách đang hỏi báo giá, trả giá, đặt hàng hoặc xác nhận trình duyệt),\n'
+        '  "shouldCreateQuote": boolean (true CHỈ KHI tin nhắn MỚI NHẤT của khách là hỏi báo giá có số lượng, trả giá/đề xuất giá mới, hoặc chốt/đặt hàng; PHẢI LÀ false nếu tin nhắn mới nhất chỉ hỏi tình trạng giao hàng, hỏi tiến độ đơn đã chốt, báo đã chuyển khoản, hoặc chào hỏi/cảm ơn),\n'
         '  "product": string (tên sản phẩm chính xác khớp với danh sách Odoo nếu có),\n'
         '  "quantity": number (số lượng thực tế khách muốn mua, ví dụ 200; KHÔNG lấy nhầm đơn giá tiền như 57000đ làm số lượng),\n'
-        '  "unitPrice": number (đơn giá VNĐ khách đề xuất mới nhất hoặc giá niêm yết Odoo nếu khách chưa trả giá, số nguyên),\n'
+        '  "unitPrice": number (đơn giá VNĐ khách đề xuất mới nhất nếu đang trả giá, hoặc giá niêm yết Odoo nếu khách chưa trả giá, số nguyên),\n'
         '  "listedPrice": number (giá niêm yết gốc của sản phẩm trên Odoo, số nguyên)\n'
         '}\n\n'
         '${odooContext.isNotEmpty ? "$odooContext\n\n" : ""}'

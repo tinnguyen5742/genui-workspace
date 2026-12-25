@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_core/helper/services/odoo_rpc_service.dart';
 import 'package:flutter_core/helper/services/zalo_oa_service.dart';
@@ -40,7 +41,9 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
   final _maxTokensController = TextEditingController(text: '2048');
 
   final _odooUrlController = TextEditingController(
-    text: 'http://42.1.111.50:8066/jsonrpc',
+    text: kIsWeb
+        ? 'http://localhost:8063/jsonrpc'
+        : 'https://odoo66.duckdns.org:8066/jsonrpc',
   );
   final _odooDbController = TextEditingController(text: 'PAT');
   final _odooUidController = TextEditingController(text: '2');
@@ -326,7 +329,9 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
       _responseLanguage = _languages.first;
       _enableGenUi = true;
       _enableMemory = true;
-      _odooUrlController.text = 'http://42.1.111.50:8066/jsonrpc';
+      _odooUrlController.text = kIsWeb
+          ? 'http://localhost:8063/jsonrpc'
+          : 'https://odoo66.duckdns.org:8066/jsonrpc';
       _odooDbController.text = 'PAT';
       _odooUidController.text = '2';
       _odooApiKeyController.text = '057d489c33d2ea26b2bc1614fd9e63f2a8448a09';
@@ -673,7 +678,9 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
                 child: AppInput(
                   controller: _odooUrlController,
                   label: 'Odoo JSON-RPC URL',
-                  hintText: 'http://42.1.111.50:8066/jsonrpc',
+                  hintText: kIsWeb
+                      ? 'http://localhost:8063/jsonrpc'
+                      : 'https://odoo66.duckdns.org:8066/jsonrpc',
                   prefixIcon: Icon(
                     RemixIcons.server_line,
                     size: 17,
@@ -749,10 +756,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
                   ),
                 ),
               ),
-              MyFlexItem(
-                sizes: 'lg-12',
-                child: _buildCompanySelector(),
-              ),
+              MyFlexItem(sizes: 'lg-12', child: _buildCompanySelector()),
             ],
           ),
         ],
@@ -784,7 +788,10 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
                     color: contentTheme.cardTextMuted,
                   ),
                 ),
-                style: TextStyle(fontSize: 13, color: contentTheme.onBackground),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: contentTheme.onBackground,
+                ),
                 dropdownColor: contentTheme.cardBackground,
                 decoration: InputDecoration(
                   filled: true,
@@ -809,8 +816,10 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide:
-                        BorderSide(color: contentTheme.primary, width: 1.2),
+                    borderSide: BorderSide(
+                      color: contentTheme.primary,
+                      width: 1.2,
+                    ),
                   ),
                 ),
                 items: [
@@ -831,7 +840,8 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
                 onChanged: (value) {
                   setState(() {
                     _selectedCompanyId = value;
-                    _selectedCompanyName = _companies
+                    _selectedCompanyName =
+                        _companies
                             .where((c) => c.id == value)
                             .map((c) => c.name)
                             .firstOrNull ??
@@ -1026,9 +1036,8 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
                   ),
                   suffixIcon: IconButton(
                     tooltip: _hideZaloOaSecret ? 'Hiện' : 'Ẩn',
-                    onPressed: () => setState(
-                      () => _hideZaloOaSecret = !_hideZaloOaSecret,
-                    ),
+                    onPressed: () =>
+                        setState(() => _hideZaloOaSecret = !_hideZaloOaSecret),
                     icon: Icon(
                       _hideZaloOaSecret
                           ? RemixIcons.eye_line

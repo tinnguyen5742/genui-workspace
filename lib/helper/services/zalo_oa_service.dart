@@ -50,8 +50,9 @@ class ZaloOaConfig {
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_storageKey);
-    final Map<String, dynamic> data =
-        (raw != null && raw.isNotEmpty) ? jsonDecode(raw) : {};
+    final Map<String, dynamic> data = (raw != null && raw.isNotEmpty)
+        ? jsonDecode(raw)
+        : {};
     data['zaloAccessToken'] = accessToken;
     if (refreshToken.isNotEmpty) {
       data['zaloRefreshToken'] = refreshToken;
@@ -66,24 +67,22 @@ class ZaloOaService {
   static final ZaloOaService instance = ZaloOaService._();
   final GetConnect _client = GetConnect(timeout: const Duration(seconds: 20));
 
-  bool get _isHostedWeb =>
-      kIsWeb &&
-      Uri.base.host.isNotEmpty &&
-      Uri.base.host != 'localhost' &&
-      Uri.base.host != '127.0.0.1';
+  static const _apiProxyUrl = String.fromEnvironment('API_PROXY_URL');
 
-  String get _openApiBase => _isHostedWeb
-      ? '/zalo-api'
-      : (kIsWeb ? 'http://localhost:8063/zalo-api' : 'https://openapi.zalo.me');
+  String get _openApiBase => kIsWeb
+      ? '${_apiProxyUrl.isNotEmpty ? _apiProxyUrl : 'http://localhost:8063'}/zalo-api'
+      : 'https://openapi.zalo.me';
 
-  String get _oauthBase => _isHostedWeb
-      ? '/zalo-oauth'
-      : (kIsWeb ? 'http://localhost:8063/zalo-oauth' : 'https://oauth.zaloapp.com');
+  String get _oauthBase => kIsWeb
+      ? '${_apiProxyUrl.isNotEmpty ? _apiProxyUrl : 'http://localhost:8063'}/zalo-oauth'
+      : 'https://oauth.zaloapp.com';
 
   Future<Map<String, dynamic>> _getOpenApi(String pathWithQuery) async {
     final config = await ZaloOaConfig.load();
     if (config.accessToken.isEmpty) {
-      throw Exception('Chưa nhập OA Access Token trong mục Cấu hình (/settings).');
+      throw Exception(
+        'Chưa nhập OA Access Token trong mục Cấu hình (/settings).',
+      );
     }
 
     final url = '$_openApiBase$pathWithQuery';
@@ -170,7 +169,9 @@ class ZaloOaService {
   }) async {
     final config = await ZaloOaConfig.load();
     if (config.accessToken.isEmpty) {
-      throw Exception('Chưa nhập OA Access Token trong mục Cấu hình (/settings).');
+      throw Exception(
+        'Chưa nhập OA Access Token trong mục Cấu hình (/settings).',
+      );
     }
 
     final url = '$_openApiBase/v3.0/oa/message/cs';
@@ -205,7 +206,8 @@ class ZaloOaService {
   }
 
   /// Gia hạn cặp OA Access Token + Refresh Token mới (OAuth v4).
-  Future<({String accessToken, String refreshToken})> refreshAccessToken() async {
+  Future<({String accessToken, String refreshToken})>
+  refreshAccessToken() async {
     final config = await ZaloOaConfig.load();
     if (config.appId.isEmpty ||
         config.appSecret.isEmpty ||
@@ -264,19 +266,19 @@ class ZaloOaService {
     for (final item in items) {
       final src = (item['src'] as num?)?.toInt() ?? 1;
       // src == 1: khách gửi cho OA -> from_id là khách; src == 0: OA gửi cho khách -> to_id là khách
-      final userId = (src == 1 ? item['from_id'] : item['to_id'])?.toString() ??
+      final userId =
+          (src == 1 ? item['from_id'] : item['to_id'])?.toString() ??
           item['from_id']?.toString() ??
           '';
       if (userId.isEmpty || !seenUserIds.add(userId)) continue;
 
-      String displayName = (src == 1
-                  ? item['from_display_name']
-                  : item['to_display_name'])
+      String displayName =
+          (src == 1 ? item['from_display_name'] : item['to_display_name'])
               ?.toString() ??
           '';
       String avatar =
           (src == 1 ? item['from_avatar'] : item['to_avatar'])?.toString() ??
-              '';
+          '';
 
       if (displayName.isEmpty) {
         try {

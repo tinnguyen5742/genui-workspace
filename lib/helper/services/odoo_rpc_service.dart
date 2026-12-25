@@ -52,18 +52,12 @@ class OdooConfig {
     }
 
     final resolvedDb = db.isNotEmpty ? db : 'PAT';
-    final isHostedWeb =
-        kIsWeb &&
-        Uri.base.host.isNotEmpty &&
-        Uri.base.host != 'localhost' &&
-        Uri.base.host != '127.0.0.1';
-
-    String resolvedUrl = url.isNotEmpty
-        ? url
-        : 'http://42.1.111.50:8066/jsonrpc';
-    if (isHostedWeb && resolvedUrl.startsWith('http://42.1.111.50:8066')) {
-      resolvedUrl = '/odoo-api/jsonrpc?db=$resolvedDb';
-    }
+    const apiProxyUrl = String.fromEnvironment('API_PROXY_URL');
+    final resolvedUrl = kIsWeb
+        ? (apiProxyUrl.isNotEmpty
+              ? '$apiProxyUrl/jsonrpc'
+              : (url.isNotEmpty ? url : 'http://localhost:8063/jsonrpc'))
+        : (url.isNotEmpty ? url : 'https://odoo66.duckdns.org:8066/jsonrpc');
 
     return OdooConfig(
       url: resolvedUrl,
@@ -141,9 +135,10 @@ class OdooRpcService {
       final statusText = response.statusText ?? '';
       if (statusText.contains('XMLHttpRequest')) {
         throw Exception(
-          'Trình duyệt chặn CORS khi gọi trực tiếp ${config.url} từ localhost.\n'
-          '• Nếu test ở máy: chạy `python3 tool/odoo_proxy.py` rồi đổi Odoo URL trong Cấu hình thành `http://localhost:8063/jsonrpc`.\n'
-          '• Nếu chạy trên Vercel: dùng `/odoo-api/jsonrpc?db=${config.db}` (đã cấu hình sẵn proxy trong vercel.json).',
+          'Trình duyệt chặn CORS khi gọi Odoo qua ${config.url}.\n'
+          'Chạy `python3 tool/odoo_proxy.py` rồi cấu hình URL proxy:\n'
+          '• Local web: `http://localhost:8063/jsonrpc`\n'
+          '• Web qua tunnel: URL HTTPS của tunnel proxy tới cổng 8063.',
         );
       }
       throw Exception(
@@ -248,10 +243,41 @@ class OdooRpcService {
     ];
 
     const stopWords = {
-      'chào', 'chao', 'hello', 'hi', 'bạn', 'ban', 'bên', 'ben', 'shop',
-      'sản', 'san', 'phẩm', 'pham', 'hàng', 'hang', 'mẫu', 'mau',
-      'nhiêu', 'nhieu', 'tiền', 'tien', 'còn', 'vậy', 'vay',
-      'nhỉ', 'nhi', 'thế', 'the', 'nào', 'nao', 'xem', 'tư', 'tu', 'vấn', 'van',
+      'chào',
+      'chao',
+      'hello',
+      'hi',
+      'bạn',
+      'ban',
+      'bên',
+      'ben',
+      'shop',
+      'sản',
+      'san',
+      'phẩm',
+      'pham',
+      'hàng',
+      'hang',
+      'mẫu',
+      'mau',
+      'nhiêu',
+      'nhieu',
+      'tiền',
+      'tien',
+      'còn',
+      'vậy',
+      'vay',
+      'nhỉ',
+      'nhi',
+      'thế',
+      'the',
+      'nào',
+      'nao',
+      'xem',
+      'tư',
+      'tu',
+      'vấn',
+      'van',
       'cho',
       'mình',
       'minh',
@@ -330,12 +356,17 @@ class OdooRpcService {
           })
           .toList();
 
-      final specificTokens =
-          keywords.where((w) => RegExp(r'\d').hasMatch(w)).toList();
-      final textTokens =
-          keywords.where((w) => !RegExp(r'\d').hasMatch(w)).take(6).toList();
-      final orderedKeywords =
-          [...specificTokens, ...textTokens].take(8).toList();
+      final specificTokens = keywords
+          .where((w) => RegExp(r'\d').hasMatch(w))
+          .toList();
+      final textTokens = keywords
+          .where((w) => !RegExp(r'\d').hasMatch(w))
+          .take(6)
+          .toList();
+      final orderedKeywords = [
+        ...specificTokens,
+        ...textTokens,
+      ].take(8).toList();
 
       debugPrint('[OdooRPC] fetchProducts keywords=$orderedKeywords');
 
@@ -505,6 +536,170 @@ class OdooRpcService {
     }
   }
 
+  /// Lấy thông tin đơn hàng & trạng thái giao hàng thực tế của khách hàng từ Odoo cho Gemini.
+  Future<String> buildCustomerOrderContextForAi({
+    required String customerName,
+    List<String> orderCodes = const [],
+  }) async {
+    try {
+      final config = await OdooConfig.load();
+      if (!config.enabled) return '';
+
+      final cleanCodes = orderCodes
+          .map((e) => e.trim().toUpperCase())
+          .where((e) => e.isNotEmpty)
+          .toSet()
+          .toList();
+
+      final List<dynamic> domain;
+      if (cleanCodes.isNotEmpty && customerName.trim().isNotEmpty) {
+        domain = [
+          '|',
+          ['name', 'in', cleanCodes],
+          ['partner_id.name', 'ilike', customerName.trim()],
+        ];
+      } else if (cleanCodes.isNotEmpty) {
+        domain = [
+          ['name', 'in', cleanCodes],
+        ];
+      } else if (customerName.trim().isNotEmpty) {
+        domain = [
+          ['partner_id.name', 'ilike', customerName.trim()],
+        ];
+      } else {
+        return '';
+      }
+
+      final rawOrders = await executeKw(
+        model: 'sale.order',
+        method: 'search_read',
+        args: [domain],
+        kwargs: const {
+          'fields': ['id', 'name', 'state', 'date_order', 'amount_total'],
+          'limit': 5,
+          'order': 'id desc',
+        },
+      );
+
+      if (rawOrders is! List || rawOrders.isEmpty) return '';
+
+      final orders = rawOrders
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final orderNames = orders
+          .map((o) => o['name']?.toString() ?? '')
+          .where((n) => n.isNotEmpty)
+          .toList();
+
+      // Tra cứu thêm phiếu xuất kho / giao hàng (stock.picking) nếu module Kho được cài.
+      final Map<String, List<Map<String, dynamic>>> pickingsByOrigin = {};
+      if (orderNames.isNotEmpty) {
+        try {
+          final rawPickings = await executeKw(
+            model: 'stock.picking',
+            method: 'search_read',
+            args: [
+              [
+                ['origin', 'in', orderNames],
+              ],
+            ],
+            kwargs: const {
+              'fields': [
+                'name',
+                'origin',
+                'state',
+                'scheduled_date',
+                'date_done',
+              ],
+              'limit': 10,
+              'order': 'id desc',
+            },
+          );
+          if (rawPickings is List) {
+            for (final item in rawPickings.whereType<Map>()) {
+              final p = Map<String, dynamic>.from(item);
+              final origin = p['origin']?.toString() ?? '';
+              if (origin.isNotEmpty) {
+                pickingsByOrigin.putIfAbsent(origin, () => []).add(p);
+              }
+            }
+          }
+        } catch (_) {
+          // Bỏ qua nếu DB chưa cài module stock hoặc không có quyền đọc stock.picking.
+        }
+      }
+
+      String orderStateText(String state) => switch (state) {
+        'draft' => 'Báo giá mới tạo (draft)',
+        'to_book' => 'Chờ Giám đốc duyệt (to_book)',
+        'booked' => 'Đã duyệt báo giá, chờ đặt cọc 30% (booked)',
+        'sent' => 'Đã gửi báo giá (sent)',
+        'sale' => 'ĐÃ CHỐT ĐƠN & ĐÃ XÁC NHẬN CỌC (sale)',
+        'done' => 'Hoàn tất (done)',
+        'cancel' => 'Đã hủy (cancel)',
+        _ => state,
+      };
+
+      String pickingStateText(String state) => switch (state) {
+        'draft' => 'Phiếu xuất nháp (chưa xử lý)',
+        'waiting' || 'confirmed' => 'Đang chờ chuẩn bị hàng tại kho',
+        'assigned' => 'Đã giữ hàng, sẵn sàng xuất kho giao hàng',
+        'done' => 'Đã xuất kho / Đã bàn giao giao hàng',
+        'cancel' => 'Đã hủy giao hàng',
+        _ => state,
+      };
+
+      final buf = StringBuffer(
+        'THÔNG TIN ĐƠN HÀNG & TRẠNG THÁI GIAO HÀNG THỰC TẾ TRÊN ODOO:\n',
+      );
+      for (final o in orders) {
+        final name = o['name']?.toString() ?? '';
+        final state = o['state']?.toString() ?? '';
+        final dateOrder = o['date_order']?.toString() ?? '';
+        final amount = (o['amount_total'] as num?)?.round() ?? 0;
+        buf.writeln(
+          '- Đơn $name | Trạng thái: ${orderStateText(state)} | Tổng tiền: $amount đ | Ngày đặt: $dateOrder',
+        );
+
+        final pickings = pickingsByOrigin[name] ?? const [];
+        if (pickings.isEmpty) {
+          if (state == 'sale' || state == 'done') {
+            buf.writeln(
+              '  + Giao hàng: Đã chốt đơn, đang chờ kho tạo/xuất phiếu giao hàng.',
+            );
+          }
+        } else {
+          for (final p in pickings) {
+            final pName = p['name']?.toString() ?? '';
+            final pState = p['state']?.toString() ?? '';
+            final scheduled =
+                (p['scheduled_date'] == false || p['scheduled_date'] == null)
+                ? ''
+                : p['scheduled_date'].toString();
+            final done = (p['date_done'] == false || p['date_done'] == null)
+                ? ''
+                : p['date_done'].toString();
+            final timeInfo = done.isNotEmpty
+                ? ' | Hoàn thành lúc: $done'
+                : (scheduled.isNotEmpty ? ' | Ngày dự kiến: $scheduled' : '');
+            buf.writeln(
+              '  + Phiếu giao $pName: ${pickingStateText(pState)}$timeInfo',
+            );
+          }
+        }
+      }
+
+      debugPrint(
+        '[OdooRPC] buildCustomerOrderContextForAi -> ${orders.length} đơn (${orderNames.join(", ")})',
+      );
+      return buf.toString().trim();
+    } catch (e) {
+      debugPrint('[OdooRPC] buildCustomerOrderContextForAi lỗi: $e');
+      return '';
+    }
+  }
+
   /// Lấy danh sách đơn hàng (`sale.order`) của một khách hàng theo `partner_id`.
   Future<List<OdooSaleOrder>> fetchPartnerOrders(
     int partnerId, {
@@ -652,8 +847,7 @@ class OdooRpcService {
       final map = existing.first as Map;
       final id = (map['id'] as num).toInt();
       final rank = (map['customer_rank'] as num?)?.toInt() ?? 0;
-      final existingPhone =
-          (map['phone'] == null || map['phone'] == false)
+      final existingPhone = (map['phone'] == null || map['phone'] == false)
           ? ''
           : map['phone'].toString().trim();
       final updates = <String, dynamic>{

@@ -36,10 +36,10 @@ flutter clean && flutter pub get && cd ios && pod install && cd .. && flutter ru
 Bash
 flutter clean && flutter pub get && flutter run -d windows
 
-Đóng gói phiên bản Web (Đưa lên aaPanel Hosting / Vercel):
+Đóng gói phiên bản Web (Đưa lên aaPanel Hosting hoặc hosting tĩnh khác):
 
 ##Các lệnh đóng gói sản phẩm (Build Production)
-1. Đóng gói phiên bản Web (Đưa lên aaPanel Hosting / Vercel):
+1. Đóng gói phiên bản Web (Đưa lên aaPanel Hosting hoặc hosting tĩnh khác):
 Bash
 flutter build web --release
 
