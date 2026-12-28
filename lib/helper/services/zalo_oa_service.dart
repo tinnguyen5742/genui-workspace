@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_core/helper/services/zalo_bridge.dart';
 import 'package:get/get.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ZaloOaConfig {
@@ -69,6 +70,9 @@ class ZaloOaService {
 
   static const _apiProxyUrl = String.fromEnvironment('API_PROXY_URL');
 
+  String get _proxyBase =>
+      _apiProxyUrl.isNotEmpty ? _apiProxyUrl : 'http://localhost:8063';
+
   String get _openApiBase => kIsWeb
       ? '${_apiProxyUrl.isNotEmpty ? _apiProxyUrl : 'http://localhost:8063'}/zalo-api'
       : 'https://openapi.zalo.me';
@@ -87,23 +91,40 @@ class ZaloOaService {
 
     final url = '$_openApiBase$pathWithQuery';
     debugPrint('[ZaloOA] GET $url');
-    final response = await _client.get(
-      url,
-      headers: {'access_token': config.accessToken},
-    );
-
-    if (response.status.hasError) {
-      throw Exception(
-        response.statusText ?? 'Lỗi kết nối Zalo OA (${response.statusCode})',
+    Map map;
+    if (kIsWeb) {
+      final response = await http.post(
+        Uri.parse('$_proxyBase/zalo-proxy'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'path': pathWithQuery,
+          'accessToken': config.accessToken,
+        }),
       );
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('Lỗi kết nối Zalo OA (${response.statusCode})');
+      }
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map) {
+        throw Exception('Phản hồi từ Zalo OA không đúng định dạng JSON.');
+      }
+      map = decoded;
+    } else {
+      final response = await _client.get(
+        url,
+        headers: {
+          'access_token': config.accessToken,
+          'Authorization': 'Bearer ${config.accessToken}',
+        },
+      );
+      if (response.status.hasError) {
+        throw Exception(
+          response.statusText ?? 'Lỗi kết nối Zalo OA (${response.statusCode})',
+        );
+      }
+      final body = response.body;
+      map = body is Map ? body : (body is String ? jsonDecode(body) : const {});
     }
-
-    final body = response.body;
-    final map = body is String ? jsonDecode(body) : body;
-    if (map is! Map) {
-      throw Exception('Phản hồi từ Zalo OA không đúng định dạng JSON.');
-    }
-
     final errorCode = (map['error'] as num?)?.toInt() ?? 0;
     if (errorCode != 0) {
       throw Exception('Zalo OA lỗi ($errorCode): ${map['message'] ?? ''}');
@@ -177,6 +198,31 @@ class ZaloOaService {
     final url = '$_openApiBase/v3.0/oa/message/cs';
     debugPrint('[ZaloOA] POST $url -> user_id=$userId');
 
+    if (kIsWeb) {
+      final response = await http.post(
+        Uri.parse(url),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ${config.accessToken}',
+        },
+        body: jsonEncode({
+          'recipient': {'user_id': userId},
+          'message': {'text': text},
+        }),
+      );
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('Lỗi gửi tin Zalo OA (${response.statusCode})');
+      }
+      final map = jsonDecode(response.body);
+      if (map is Map) {
+        final errorCode = (map['error'] as num?)?.toInt() ?? 0;
+        if (errorCode != 0) {
+          throw Exception('Zalo OA lỗi ($errorCode): ${map['message'] ?? ''}');
+        }
+      }
+      return;
+    }
+
     final response = await _client.post(
       url,
       {
@@ -186,6 +232,7 @@ class ZaloOaService {
       headers: {
         'Content-Type': 'application/json',
         'access_token': config.accessToken,
+        'Authorization': 'Bearer ${config.accessToken}',
       },
     );
 

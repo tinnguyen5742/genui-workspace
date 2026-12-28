@@ -39,6 +39,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   provider: ^6.1.5+1
   get: ^4.7.2
+  http: ^1.5.0
   shared_preferences: ^2.5.5
   google_maps_flutter: ^2.13.1
   url_launcher: ^6.3.2

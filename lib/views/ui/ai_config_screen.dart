@@ -213,7 +213,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> with UIMixin {
     };
     await prefs.setString(_storageKey, jsonEncode(payload));
     debugPrint(
-      '[Settings] Đã lưu cấu hình mới:\n${const JsonEncoder.withIndent('  ').convert(payload)}',
+      '[Settings] Đã lưu cấu hình: Odoo=${payload['enableOdoo']}, Zalo OA=${payload['enableZaloOa']}',
     );
   }
 
