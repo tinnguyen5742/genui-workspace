@@ -99,7 +99,9 @@ class _ChatScreenState extends State<ChatScreen>
               setState(() {
                 _loadingQuoteIds.remove(msg.id);
                 if (proposal != null) {
-                  _quoteDrafts.removeWhere((_, d) => !d.approved && !d.rejected);
+                  _quoteDrafts.removeWhere(
+                    (_, d) => !d.approved && !d.rejected,
+                  );
                   _quoteDrafts[msg.id] = _AiQuoteDraft.fromProposal(proposal);
                 }
               });
@@ -407,6 +409,44 @@ class _ChatScreenState extends State<ChatScreen>
     }
   }
 
+  /// Lọc nhanh các câu hỏi về phần mềm / ERP / kỹ thuật của khách hàng thật Patsoft
+  /// để AI không tự động xen vào trả lời.
+  bool _isSoftwareOrErpInquiry(String text) {
+    final lower = text.toLowerCase();
+    const blockedKeywords = [
+      'erp',
+      'phần mềm',
+      'phan mem',
+      'odoo',
+      'triển khai',
+      'trien khai',
+      'chuyển đổi số',
+      'chuyen doi so',
+      'crm',
+      'hrm',
+      'wms',
+      'mes',
+      'source code',
+      'mã nguồn',
+      'tích hợp api',
+      'webhook',
+      'server',
+      'hosting',
+      'website',
+      'ứng dụng',
+      'mobile app',
+      'tuyển dụng',
+      'tuyen dung',
+      'bảo trì hệ thống',
+      'lỗi hệ thống',
+      'demo hệ thống',
+      'giải pháp phần mềm',
+      'tư vấn erp',
+      'báo giá erp',
+    ];
+    return blockedKeywords.any(lower.contains);
+  }
+
   Future<void> _handleIncomingRealOaMessage(
     ZaloOaThread thread,
     ZaloBridgeMessage msg,
@@ -414,6 +454,13 @@ class _ChatScreenState extends State<ChatScreen>
   ) async {
     final trimmed = msg.text.trim();
     if (trimmed.isEmpty || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+      return;
+    }
+    // Bỏ qua nếu khách hỏi về ERP / phần mềm / chủ đề công ty thật (để nhân viên/OA tự trả lời).
+    if (_isSoftwareOrErpInquiry(trimmed)) {
+      debugPrint(
+        '[ChatScreen] Bỏ qua AI auto-reply cho "${thread.displayName}" (khớp từ khóa ERP/phần mềm).',
+      );
       return;
     }
     if (_globalAutoRepliedOaMsgIds.contains(msg.id) ||
@@ -436,6 +483,14 @@ class _ChatScreenState extends State<ChatScreen>
           message: trimmed,
           history: history,
         );
+        if (result.replyText.contains('[SKIP_REPLY]')) {
+          debugPrint(
+            '[ChatScreen] Gemini trả về [SKIP_REPLY] -> không tự gửi tin sang Zalo OA.',
+          );
+          if (!mounted) return;
+          setState(() => _isAutoReplyingOa = false);
+          return;
+        }
         await ZaloOaService.instance.sendTextMessage(
           userId: thread.userId,
           text: result.replyText,
@@ -586,15 +641,14 @@ class _ChatScreenState extends State<ChatScreen>
             (m.text.contains('ĐÃ CHỐT ĐƠN (sale)') ||
                 m.text.contains('xác nhận đặt cọc thành công')));
     if (!isMatch) return false;
-    if (orderCode != null &&
-        orderCode.isNotEmpty &&
-        orderCode != 'SO0128') {
+    if (orderCode != null && orderCode.isNotEmpty && orderCode != 'SO0128') {
       final codeRegex = RegExp(r'\b(S\d{3,}|SO\d{3,})\b', caseSensitive: false);
       final foundCodes = codeRegex
           .allMatches(m.text)
           .map((e) => e.group(1)!.toUpperCase())
           .toSet();
-      if (foundCodes.isNotEmpty && !foundCodes.contains(orderCode.toUpperCase())) {
+      if (foundCodes.isNotEmpty &&
+          !foundCodes.contains(orderCode.toUpperCase())) {
         return false;
       }
     }

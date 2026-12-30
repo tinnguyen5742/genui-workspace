@@ -1,26 +1,33 @@
 services:
-  codee-nginx:
+  paia-app:
     build:
       context: .
-      dockerfile: Dockerfile.web
+      dockerfile: Dockerfile
       args:
         API_PROXY_URL: "${API_PROXY_URL:-}"
+    image: paia-app:latest
+    container_name: paia-app
     restart: unless-stopped
+    ports:
+      - "8063:8063"
     networks:
-      - web-net
+      - paia-net
 
-  cloudflared:
+  paia-tunnel:
     image: cloudflare/cloudflared:latest
+    container_name: paia-tunnel
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: "${CLOUDFLARED_TUNNEL_TOKEN}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    depends_on:
+      - paia-app
     networks:
-      - web-net
+      - paia-net
 
 networks:
-  web-net:
-    name: genui-web-net
+  paia-net:
+    name: paia-net
     driver: bridge

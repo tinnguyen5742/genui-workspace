@@ -226,6 +226,8 @@ class GeminiApiService {
       ..writeln('Tên khách hàng đang nhắn trên Zalo: $customerName.')
       ..writeln(
         'QUY TẮC BẮT BUỘC KHI TRẢ LỜI ZALO:\n'
+        '0. BỘ LỌC CHỦ ĐỀ (ƯU TIÊN CAO NHẤT): Nếu khách hàng hỏi về phần mềm, ERP, giải pháp công nghệ, triển khai hệ thống, bảo trì/lỗi kỹ thuật, website/app, tuyển dụng, hợp tác, hoặc bất kỳ chủ đề nào KHÔNG liên quan đến mua bán/tư vấn sản phẩm hàng hóa & đơn hàng thì CHỈ trả về đúng chuỗi `[SKIP_REPLY]` (không kèm thêm chữ nào khác) để hệ thống không tự động trả lời.\n'
+        '   Nếu khách chỉ chào hỏi chung chung (ví dụ "hi", "xin chào"), hãy hỏi ngắn gọn anh/chị đang muốn tư vấn sản phẩm nào ạ.\n'
         '1. Chỉ trả lời bằng văn bản thuần túy, TUYỆT ĐỐI KHÔNG xuất JSON hay khối code ```json.\n'
         '2. Nếu khách CHƯA nêu rõ số lượng cần mua (khi hỏi báo giá mới): KHÔNG được gửi báo giá hay tổng tiền, hãy hỏi rõ số lượng khách cần trước.\n'
         '3. Khi khách đã nêu số lượng hoặc trả giá: KHÔNG tự gửi báo giá chính thức hay chốt đơn; chỉ tóm tắt lại (Tên sản phẩm, Số lượng, Giá đề xuất) và báo khách chờ Giám đốc duyệt trên hệ thống trước khi gửi báo giá chính thức.\n'

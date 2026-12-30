@@ -24,7 +24,10 @@ RUN flutter pub get && \
 
 FROM nginx:1.27-alpine
 
+RUN apk add --no-cache python3
+
 COPY --from=flutter-build /app/build/web /usr/share/nginx/html
+COPY tool/odoo_proxy.py /app/odoo_proxy.py
 
 RUN printf '%s\n' \
     'server {' \
@@ -32,25 +35,19 @@ RUN printf '%s\n' \
     '  server_name _;' \
     '  root /usr/share/nginx/html;' \
     '  index index.html;' \
-    '  resolver 127.0.0.11 valid=30s ipv6=off;' \
     '  location ~ ^/(jsonrpc|zalo-api|zalo-oauth|zalo-proxy)(/|$) {' \
-    '    set $api_proxy api-proxy:8063;' \
-    '    proxy_pass http://$api_proxy$request_uri;' \
+    '    proxy_pass http://127.0.0.1:8063;' \
     '    proxy_http_version 1.1;' \
     '    proxy_set_header Host $host;' \
-    '    proxy_set_header access_token $http_access_token;' \
-    '    proxy_set_header Authorization $http_authorization;' \
     '    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;' \
     '    proxy_set_header X-Forwarded-Proto $scheme;' \
-    '  }' \
-    '  location ~* ^/(index.html|main.dart.js|flutter_bootstrap.js|flutter_service_worker.js)$ {' \
-    '    add_header Cache-Control "no-cache, no-store, must-revalidate" always;' \
-    '    add_header Pragma "no-cache" always;' \
-    '    try_files $uri =404;' \
     '  }' \
     '  location / {' \
     '    try_files $uri $uri/ /index.html;' \
     '  }' \
-    '}' > /etc/nginx/conf.d/default.conf
+    '}' \
+    > /etc/nginx/conf.d/default.conf
 
-EXPOSE 8080
+EXPOSE 8080 8063
+
+CMD ["sh", "-c", "python3 /app/odoo_proxy.py & exec nginx -g 'daemon off;'"]
